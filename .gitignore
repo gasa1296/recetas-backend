@@ -38,7 +38,10 @@ AGENTS.md
 boost.json
 opencode.json
 
-./docker-compose/nginx/certs/*
+/docker-compose/nginx/certs/*
+!/docker-compose/nginx/certs/.gitkeep
+/storage/app/private/pki/*
+!/storage/app/private/pki/.gitkeep
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
@@ -79,4 +82,6 @@ opencode.json
 
 /frontend/.next
 
-larave.sqlite
+/recetas
+*.sqlite
+*.sqlite3

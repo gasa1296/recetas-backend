@@ -32,6 +32,7 @@ use Spatie\Permission\Traits\HasRoles;
     'certificate_path',
     'certificate_key_path',
     'certificate_expires_at',
+    'medic_verified_at',
 ])]
 #[Hidden(['password', 'remember_token', 'signature_hash', 'certificate_path', 'certificate_key_path'])]
 class User extends Authenticatable implements FilamentUser
@@ -48,6 +49,7 @@ class User extends Authenticatable implements FilamentUser
     {
         return [
             'email_verified_at' => 'datetime',
+            'medic_verified_at' => 'datetime',
             'password' => 'hashed',
             'phone' => 'array',
         ];
@@ -55,7 +57,11 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->hasRole('admin');
+        return match ($panel->getId()) {
+            'admin' => $this->hasRole('admin'),
+            'pharmacy' => $this->hasAnyRole(['farmacia', 'admin']),
+            default => false,
+        };
     }
 
     public function rooms(): HasMany

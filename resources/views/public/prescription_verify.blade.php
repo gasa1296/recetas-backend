@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Validación Oficial de Prescripción #{{ $prescription->id }}</title>
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700" rel="stylesheet" />
@@ -461,10 +462,25 @@
                 <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                 Certificación de Integridad y Firma Criptográfica
             </div>
-            <span style="font-size:0.8rem;color:#059669;font-weight:700;display:inline-flex;align-items:center;gap:4px;">
-                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;"></span>
-                Firma Electrónica Verificada
-            </span>
+            @php
+                $integrityStatus = $integrity['integrity_status'] ?? 'unsigned';
+            @endphp
+            @if($integrityStatus === 'verified')
+                <span style="font-size:0.8rem;color:#059669;font-weight:700;display:inline-flex;align-items:center;gap:4px;">
+                    <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;"></span>
+                    Firma Electrónica Verificada
+                </span>
+            @elseif($integrityStatus === 'unsigned')
+                <span style="font-size:0.8rem;color:#b45309;font-weight:700;display:inline-flex;align-items:center;gap:4px;">
+                    <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#f59e0b;"></span>
+                    Documento Sin Firma Digital (Controlado / Manual)
+                </span>
+            @else
+                <span style="font-size:0.8rem;color:#dc2626;font-weight:700;display:inline-flex;align-items:center;gap:4px;">
+                    <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;"></span>
+                    Alerta: Integridad del Documento No Verificada
+                </span>
+            @endif
         </div>
 
         <div class="grid-2">
@@ -490,6 +506,12 @@
             <strong>Nota sobre la firma en visores PDF (Adobe Acrobat Reader):</strong>
             Este documento fue sellado y firmado criptográficamente con la clave institucional del profesional médico. Si su lector de PDF muestra una advertencia indicando que <em>"El emisor del certificado no es de confianza"</em>, se debe a que utiliza la infraestructura PKI propia de la institución y no una CA comercial privada. La validez legal, autenticidad, autoría e integridad inalterable se certifican oficialmente a través de este portal seguro bajo estándar SSL/TLS.
         </div>
+
+        @if(!empty($isControlledPrescription))
+            <div style="margin-top:12px;padding:12px 14px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-size:0.85rem;">
+                <strong>Récipe de Sustancia Controlada / Psicotrópica:</strong> Requiere validación física y retención según normativa sanitaria vigente antes de la dispensación.
+            </div>
+        @endif
     </div>
 
     {{-- Doctor & Patient Info --}}
@@ -535,25 +557,43 @@
             </div>
             <div class="info-group">
                 <div class="info-label">Nombre Completo</div>
-                <div class="info-value bold">{{ $prescription->patient ? "{$prescription->patient->first_name} {$prescription->patient->last_name}" : 'N/A' }}</div>
+                <div class="info-value bold">
+                    {{ $phiUnlocked ? ($prescription->patient ? "{$prescription->patient->first_name} {$prescription->patient->last_name}" : 'N/A') : $maskedPatientName }}
+                </div>
             </div>
             @if($prescription->patient?->identification)
                 <div class="info-group">
                     <div class="info-label">Identificación / Documento</div>
-                    <div class="info-value mono">{{ $prescription->patient->identification }}</div>
+                    <div class="info-value mono">
+                        {{ $phiUnlocked ? $prescription->patient->identification : $maskedPatientId }}
+                    </div>
                 </div>
             @endif
-            @if($prescription->diagnostic)
-                <div class="info-group">
-                    <div class="info-label">Diagnóstico Principal</div>
-                    <div class="info-value">{{ $prescription->diagnostic }}</div>
-                </div>
-            @endif
-            @if($prescription->allergy)
-                <div class="info-group">
-                    <div class="info-label" style="color:var(--danger-text);">Alergias Conocidas</div>
-                    <div class="info-value bold" style="color:var(--danger-text);">{{ $prescription->allergy }}</div>
-                </div>
+            @if($phiUnlocked)
+                @if($prescription->diagnostic)
+                    <div class="info-group">
+                        <div class="info-label">Diagnóstico Principal</div>
+                        <div class="info-value">{{ $prescription->diagnostic }}</div>
+                    </div>
+                @endif
+                @if($prescription->allergy)
+                    <div class="info-group">
+                        <div class="info-label" style="color:var(--danger-text);">Alergias Conocidas</div>
+                        <div class="info-value bold" style="color:var(--danger-text);">{{ $prescription->allergy }}</div>
+                    </div>
+                @endif
+            @else
+                <form method="GET" action="{{ url()->current() }}" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+                    <div class="info-label" style="margin-bottom:6px;">Verificar identidad para ver datos clínicos y descargar PDF</div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <input type="text" name="verification_code" maxlength="12" placeholder="Últimos 4 dígitos de cédula" required
+                               style="flex:1;min-width:160px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:0.85rem;">
+                        <button type="submit" class="btn btn-primary" style="padding:8px 14px;font-size:0.85rem;">Desbloquear</button>
+                    </div>
+                    @if(!empty($verificationAttempted))
+                        <p style="font-size:0.8rem;color:var(--danger-text);margin-top:6px;">Código de verificación incorrecto.</p>
+                    @endif
+                </form>
             @endif
         </div>
     </div>
@@ -575,11 +615,18 @@
                         <th>Posología</th>
                         <th>Frecuencia</th>
                         <th>Duración</th>
-                        <th style="text-align:right;">Cantidad</th>
+                        <th style="text-align:right;">Prescrito</th>
+                        <th style="text-align:right;">Saldo</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($prescription->medicaments as $med)
+                        @php
+                            $ledgerRow = isset($ledgerItems) ? ($ledgerItems[$med->id] ?? null) : null;
+                            $qtyPrescribed = (int) ($med->pivot->medicament_quantity ?? 0);
+                            $qtyRemaining = $ledgerRow['quantity_remaining'] ?? $qtyPrescribed;
+                            $qtyDispensed = $ledgerRow['quantity_dispensed'] ?? 0;
+                        @endphp
                         <tr>
                             <td>
                                 <div class="med-name">{{ $med->active_ingredient }}</div>
@@ -592,10 +639,37 @@
                             <td>{{ $med->pivot->frequency ?? '-' }}</td>
                             <td>{{ $med->pivot->duration ?? '-' }}</td>
                             <td style="text-align:right;font-weight:700;">{{ $med->pivot->medicament_quantity ?? '-' }}</td>
+                            <td style="text-align:right;font-weight:700;color:{{ $qtyRemaining > 0 ? '#0369a1' : '#059669' }};">
+                                {{ $qtyRemaining }}
+                                @if($qtyDispensed > 0)
+                                    <div style="font-size:0.72rem;font-weight:500;color:#64748b;">Entregado: {{ $qtyDispensed }}</div>
+                                @endif
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>
             </table>
+        </div>
+    @endif
+
+    @if(!empty($dispensations))
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title">
+                    Historial de Dispensaciones Registradas
+                </div>
+            </div>
+            @foreach($dispensations as $disp)
+                <div style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;font-size:0.86rem;">
+                    <div style="display:flex;justify-content:space-between;gap:8px;font-weight:700;">
+                        <span>{{ $disp['pharmacy_name'] ?? 'Farmacia Autorizada' }} &middot; {{ $disp['mode'] === 'full' ? 'Despacho Total' : 'Despacho Parcial' }}</span>
+                        <span style="color:var(--text-muted);font-weight:500;">{{ $disp['dispensed_at'] }}</span>
+                    </div>
+                    @if(!empty($disp['dispensed_by']['name']))
+                        <div style="color:var(--text-muted);font-size:0.8rem;">Farmacéutico: {{ $disp['dispensed_by']['name'] }}</div>
+                    @endif
+                </div>
+            @endforeach
         </div>
     @endif
 
@@ -608,27 +682,35 @@
                     Gestión de Entrega para Farmacia
                 </div>
             </div>
-            <p style="font-size:0.9rem;color:#1e3a8a;margin-bottom:16px;">
-                Si usted es el farmacéutico autorizado a cargo del despacho, puede registrar la entrega del tratamiento en el sistema:
-            </p>
-            <div style="display:flex;gap:12px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-success" onclick="dispensePrescription('full')">
-                    ✓ Registrar Despacho Total
-                </button>
-                <button type="button" class="btn btn-outline" style="border-color:#93c5fd;color:#1d4ed8;" onclick="dispensePrescription('partial')">
-                    Registrar Despacho Parcial
-                </button>
-            </div>
-            <div id="dispenseMessage" style="display:none;margin-top:12px;font-size:0.9rem;font-weight:600;"></div>
+            @if($canDispense)
+                <p style="font-size:0.9rem;color:#1e3a8a;margin-bottom:16px;">
+                    Si usted es el farmacéutico autorizado a cargo del despacho, puede registrar la entrega del tratamiento en el sistema:
+                </p>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-success" onclick="dispensePrescription('full')">
+                        ✓ Registrar Despacho Total
+                    </button>
+                    <button type="button" class="btn btn-outline" style="border-color:#93c5fd;color:#1d4ed8;" onclick="dispensePrescription('partial')">
+                        Registrar Despacho Parcial
+                    </button>
+                </div>
+                <div id="dispenseMessage" style="display:none;margin-top:12px;font-size:0.9rem;font-weight:600;"></div>
+            @else
+                <p style="font-size:0.9rem;color:#1e3a8a;">
+                    El registro de dispensación está restringido al personal de farmacia autenticado con sesión autorizada.
+                </p>
+            @endif
         </div>
     @endif
 
     {{-- Actions Bar --}}
     <div class="actions-bar">
-        <a href="{{ $pdfUrl }}" class="btn btn-primary" download>
-            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="width:18px;height:18px;"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-            Descargar Documento PDF Firmado
-        </a>
+        @if($phiUnlocked)
+            <a href="{{ $pdfUrl }}" class="btn btn-primary" download>
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="width:18px;height:18px;"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                Descargar Documento PDF Firmado
+            </a>
+        @endif
         <button type="button" class="btn btn-outline" onclick="window.print()">
             <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="width:18px;height:18px;"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zM7 9V5a2 2 0 012-2h6a2 2 0 012 2v4"/></svg>
             Imprimir Constancia
@@ -661,11 +743,15 @@
         msgDiv.style.color = '#1e3a8a';
         msgDiv.innerText = 'Procesando registro de dispensación...';
 
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
         fetch('{{ $dispenseUrl }}', {
             method: 'POST',
+            credentials: 'same-origin',
             headers: {
                 'Content-Type': 'application/json',
-                'Accept': 'application/json'
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': csrfToken
             },
             body: JSON.stringify({ mode: mode })
         })

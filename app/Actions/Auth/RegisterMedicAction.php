@@ -6,6 +6,7 @@ use App\Contracts\CertificateManagerInterface;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class RegisterMedicAction
@@ -35,18 +36,30 @@ class RegisterMedicAction
                 'password' => Hash::make($inputs['password']),
                 'signature_hash' => hash('sha256', Str::random(64)),
                 'saved_signature' => $savedSignature,
-                'email_verified_at' => now(),
+                'email_verified_at' => null,
+                'medic_verified_at' => null,
             ]);
 
             $user->assignRole('medic');
 
-            $cert = $this->certificateManager->generateForUser($user);
+            if (! config('custom.prescription.require_medic_approval', false)) {
+                $cert = $this->certificateManager->generateForUser($user);
 
-            $user->update([
-                'certificate_path' => $cert['certificate_path'],
-                'certificate_key_path' => $cert['key_path'],
-                'certificate_expires_at' => $cert['expires_at'],
-            ]);
+                $user->update([
+                    'certificate_path' => $cert['certificate_path'],
+                    'certificate_key_path' => $cert['key_path'],
+                    'certificate_expires_at' => $cert['expires_at'],
+                ]);
+            }
+
+            try {
+                $user->sendEmailVerificationNotification();
+            } catch (\Throwable $e) {
+                Log::warning('Failed to dispatch email verification notification during registration', [
+                    'user_id' => $user->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
 
             if ($specialtyData) {
                 $user->specialty()->create($specialtyData);

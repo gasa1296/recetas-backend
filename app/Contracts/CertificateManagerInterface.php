@@ -7,14 +7,21 @@ use App\Models\User;
 interface CertificateManagerInterface
 {
     /**
-     * Generate a self-signed X.509 certificate for a user.
+     * Generate a user X.509 certificate signed by the institutional Root CA.
      *
      * @return array{certificate_path: string, key_path: string, expires_at: string}
      */
     public function generateForUser(User $user, ?int $validityDays = null): array;
 
     /**
-     * Check if a certificate needs refresh (expires within given days).
+     * Ensure an institutional fallback certificate exists in private storage.
+     *
+     * @return array{certificate_path: string, key_path: string, passphrase: string}
+     */
+    public function ensureFallbackCertificate(): array;
+
+    /**
+     * Check if a certificate needs refresh (expired or expiring within given days).
      */
     public function needsRefresh(User $user, int $daysBeforeExpiry = 5): bool;
 

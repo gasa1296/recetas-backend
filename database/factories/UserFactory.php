@@ -31,6 +31,7 @@ class UserFactory extends Factory
             'phone' => [fake()->phoneNumber()],
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
+            'medic_verified_at' => now(),
             'password' => Hash::make('password'),
             'signature_hash' => hash('sha256', Str::random(32)),
         ];

@@ -2,6 +2,10 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Contracts\CertificateManagerInterface;
+use App\Models\User;
+use App\Services\Audit\AuditLoggerService;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -29,6 +33,11 @@ class UsersTable
                 TextColumn::make('email_verified_at')
                     ->dateTime()
                     ->sortable(),
+                TextColumn::make('medic_verified_at')
+                    ->label('Verificación médica')
+                    ->dateTime()
+                    ->placeholder('Pendiente')
+                    ->sortable(),
                 TextColumn::make('roles.name')
                     ->badge()
                     ->separator(','),
@@ -51,6 +60,29 @@ class UsersTable
                 TrashedFilter::make(),
             ])
             ->recordActions([
+                Action::make('approveMedic')
+                    ->label('Aprobar Médico')
+                    ->color('success')
+                    ->requiresConfirmation()
+                    ->visible(fn (User $record): bool => is_null($record->medic_verified_at) && $record->hasRole('medic'))
+                    ->action(function (User $record): void {
+                        $updates = [
+                            'medic_verified_at' => now(),
+                            'email_verified_at' => $record->email_verified_at ?? now(),
+                        ];
+
+                        if (! $record->hasValidCertificate()) {
+                            $cert = app(CertificateManagerInterface::class)->generateForUser($record);
+                            $updates['certificate_path'] = $cert['certificate_path'];
+                            $updates['certificate_key_path'] = $cert['key_path'];
+                            $updates['certificate_expires_at'] = $cert['expires_at'];
+                        }
+
+                        $record->update($updates);
+                        app(AuditLoggerService::class)->log('medic.verified', $record, [
+                            'identification' => $record->identification,
+                        ]);
+                    }),
                 EditAction::make(),
             ])
             ->toolbarActions([

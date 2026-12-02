@@ -21,6 +21,14 @@ class PrescriptionRequest extends FormRequest
 
     public function prepareForValidation()
     {
+        $pressure = $this->input('pressure');
+        if ($this->has('pressure')) {
+            $pressureStr = is_null($pressure) ? null : trim((string) $pressure);
+            $this->merge([
+                'pressure' => $pressureStr === '' ? null : $pressureStr,
+            ]);
+        }
+
         $this->merge([
             'specialty_id' => auth()->user()->specialty?->id,
             'status' => config('custom.prescription.status_keys.draft'),
@@ -94,7 +102,7 @@ class PrescriptionRequest extends FormRequest
             'temp' => ['nullable', 'numeric', 'min:0'],
             'weight' => ['nullable', 'numeric', 'min:0'],
             'height' => ['nullable', 'numeric', 'min:0'],
-            'pressure' => ['nullable', 'numeric', 'min:0'],
+            'pressure' => ['nullable', 'string', 'max:20', 'regex:/^\d{2,3}(\.\d{1,2})?(\/\d{2,3}(\.\d{1,2})?)?$/'],
             'saturation' => ['nullable', 'numeric', 'min:0'],
             'ppm' => ['nullable', 'numeric', 'min:0'],
             'allergy' => ['nullable', 'string'],

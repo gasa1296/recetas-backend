@@ -14,7 +14,10 @@ class Brand extends Model
 
     protected $fillable = [
         'laboratory_id',
+        'medicament_id',
         'name',
+        'sanitary_registration',
+        'presentation',
         'is_active',
     ];
 
@@ -28,6 +31,11 @@ class Brand extends Model
     public function laboratory(): BelongsTo
     {
         return $this->belongsTo(Laboratory::class);
+    }
+
+    public function medicament(): BelongsTo
+    {
+        return $this->belongsTo(Medicament::class);
     }
 
     protected static function booted(): void

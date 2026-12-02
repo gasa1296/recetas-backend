@@ -26,7 +26,9 @@ class ExaminationController extends Controller
      */
     public function index(Request $request, int $patient): AnonymousResourceCollection
     {
-        $patientModel = auth()->user()->patients()->findOrFail($patient);
+        $this->authorize('viewAny', Examination::class);
+
+        $patientModel = $this->findAuthorizedPatient($patient);
 
         $query = $patientModel->examinations()->withCount('files')->with(['files.user', 'user']);
 
@@ -62,7 +64,9 @@ class ExaminationController extends Controller
      */
     public function store(ExaminationRequest $request, int $patient): JsonResponse
     {
-        $patientModel = auth()->user()->patients()->findOrFail($patient);
+        $this->authorize('create', Examination::class);
+
+        $patientModel = $this->findAuthorizedPatient($patient);
 
         $data = $request->validated();
         unset($data['file']);
@@ -85,8 +89,10 @@ class ExaminationController extends Controller
      */
     public function show(int $patient, int $examination): ExaminationResource
     {
-        $patientModel = auth()->user()->patients()->findOrFail($patient);
+        $patientModel = $this->findAuthorizedPatient($patient);
         $examinationModel = $patientModel->examinations()->findOrFail($examination);
+
+        $this->authorize('view', $examinationModel);
 
         return new ExaminationResource(
             $examinationModel->load(['files.user', 'user', 'patient', 'prescription'])
@@ -98,8 +104,10 @@ class ExaminationController extends Controller
      */
     public function update(ExaminationRequest $request, int $patient, int $examination): ExaminationResource
     {
-        $patientModel = auth()->user()->patients()->findOrFail($patient);
+        $patientModel = $this->findAuthorizedPatient($patient);
         $examinationModel = $patientModel->examinations()->findOrFail($examination);
+
+        $this->authorize('update', $examinationModel);
 
         $data = $request->validated();
         unset($data['file']);
@@ -118,8 +126,10 @@ class ExaminationController extends Controller
      */
     public function destroy(int $patient, int $examination): Response
     {
-        $patientModel = auth()->user()->patients()->findOrFail($patient);
+        $patientModel = $this->findAuthorizedPatient($patient);
         $examinationModel = $patientModel->examinations()->findOrFail($examination);
+
+        $this->authorize('delete', $examinationModel);
 
         $examinationModel->delete();
 
@@ -131,8 +141,10 @@ class ExaminationController extends Controller
      */
     public function addFile(ExaminationFileRequest $request, int $patient, int $examination): JsonResponse
     {
-        $patientModel = auth()->user()->patients()->findOrFail($patient);
+        $patientModel = $this->findAuthorizedPatient($patient);
         $examinationModel = $patientModel->examinations()->findOrFail($examination);
+
+        $this->authorize('update', $examinationModel);
 
         $file = $this->attachFileToExamination(
             $request->file('file'),
@@ -152,13 +164,25 @@ class ExaminationController extends Controller
      */
     public function removeFile(int $patient, int $examination, int $file): Response
     {
-        $patientModel = auth()->user()->patients()->findOrFail($patient);
+        $patientModel = $this->findAuthorizedPatient($patient);
         $examinationModel = $patientModel->examinations()->findOrFail($examination);
+
+        $this->authorize('update', $examinationModel);
+
         $fileModel = $examinationModel->files()->findOrFail($file);
 
         $this->fileStorage->deleteFile($fileModel);
 
         return response()->noContent();
+    }
+
+    protected function findAuthorizedPatient(int $patientId): Patient
+    {
+        $user = auth()->user();
+
+        return $user->hasRole('admin')
+            ? Patient::findOrFail($patientId)
+            : $user->patients()->findOrFail($patientId);
     }
 
     /**
@@ -185,27 +209,5 @@ class ExaminationController extends Controller
             'path' => $stored['path'],
             'filename' => $stored['filename'],
         ]);
-    }
-
-    /**
-     * Validate that the examination belongs to the specified patient and doctor.
-     */
-    protected function validateOwnership(Patient $patient, Examination $examination): void
-    {
-        $this->authorizePatient($patient);
-
-        if ((int) $examination->patient_id !== (int) $patient->id) {
-            abort(404, 'El examen no pertenece al paciente indicado.');
-        }
-    }
-
-    /**
-     * Authorize that the patient belongs to the authenticated medic.
-     */
-    protected function authorizePatient(Patient $patient): void
-    {
-        if ((int) $patient->user_id !== (int) auth()->id()) {
-            abort(404, 'Paciente no encontrado.');
-        }
     }
 }

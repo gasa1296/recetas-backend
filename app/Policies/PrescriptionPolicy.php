@@ -12,7 +12,7 @@ class PrescriptionPolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->hasRole(['medic', 'admin']) || (app()->environment('testing') && $user->roles->isEmpty());
+        return $user->hasRole(['medic', 'admin']);
     }
 
     /**
@@ -30,7 +30,7 @@ class PrescriptionPolicy
      */
     public function create(User $user): bool
     {
-        return ! $user->hasRole('farmacia') && ($user->hasRole(['medic', 'admin']) || (app()->environment('testing') && $user->roles->isEmpty()));
+        return ! $user->hasRole('farmacia') && $user->hasRole(['medic', 'admin']);
     }
 
     /**

@@ -844,11 +844,11 @@ test('public show returns json verification data when requested with accept json
         ->assertJsonPath('data.medicaments.0.recommended_brand', 'Amoxil');
 });
 
-test('public prescription returns pdf when format=pdf query parameter is present', function () {
+test('public prescription returns pdf when format=pdf query parameter is present and identity is verified', function () {
     Storage::fake('local');
 
     $user = User::factory()->create();
-    $patient = Patient::factory()->create();
+    $patient = Patient::factory()->create(['identification' => 'V-12345678']);
     $room = Room::factory()->for($user)->create();
     $specialty = Specialty::factory()->for($user)->create();
 
@@ -865,7 +865,10 @@ test('public prescription returns pdf when format=pdf query parameter is present
 
     $prescription->handleUploadFile('%PDF-1.7 dummy pdf content', 'signed');
 
-    $response = $this->get('/api/public/prescriptions/test-pdf-hash-99999?format=pdf');
+    $this->get('/api/public/prescriptions/test-pdf-hash-99999?format=pdf')
+        ->assertForbidden();
+
+    $response = $this->get('/api/public/prescriptions/test-pdf-hash-99999?format=pdf&verification_code=5678');
 
     $response->assertSuccessful();
     expect($response->headers->get('Content-Type'))->toContain('application/pdf');
@@ -883,6 +886,7 @@ test('public prescription returns web verification view for browser / qr scan', 
     $patient = Patient::factory()->create([
         'first_name' => 'John',
         'last_name' => 'Doe',
+        'identification' => 'V-99887766',
     ]);
     $room = Room::factory()->for($user)->create(['name' => 'Consultorio 101']);
     $specialty = Specialty::factory()->for($user)->create(['name' => 'Diagnóstico']);
@@ -908,9 +912,17 @@ test('public prescription returns web verification view for browser / qr scan', 
     expect($response->headers->get('Content-Type'))->toContain('text/html');
     $response->assertSee('Portal Oficial de Verificación')
         ->assertSee('Gregory House')
-        ->assertSee('John Doe')
+        ->assertSee('J*** D***')
+        ->assertDontSee('John Doe')
         ->assertSee('test-web-view-hash-999')
         ->assertSee('Prescripción Médica Válida y Vigente');
+
+    $unlockedResponse = $this->get('/public/prescriptions/test-web-view-hash-999?verification_code=7766', [
+        'Accept' => 'text/html',
+    ]);
+
+    $unlockedResponse->assertSuccessful()
+        ->assertSee('John Doe');
 });
 
 test('public prescription works on web route without api prefix', function () {

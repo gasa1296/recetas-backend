@@ -53,11 +53,16 @@ class FileStorageService
         $disk = $this->getDisk($file->location);
         $name = $filename ?: $file->filename;
 
-        $defaultHeaders = [
+        $securityHeaders = [
             'Content-Type' => $file->mime_type ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
         ];
 
-        return Storage::disk($disk)->response($file->path, $name, array_merge($defaultHeaders, $headers));
+        $mergedHeaders = array_merge($securityHeaders, $headers);
+        $mergedHeaders['X-Content-Type-Options'] = 'nosniff';
+
+        return Storage::disk($disk)->response($file->path, $name, $mergedHeaders);
     }
 
     /**
@@ -91,9 +96,9 @@ class FileStorageService
             'path' => $storedPath,
             'location' => $disk,
             'filename' => $uploadedFile->getClientOriginalName(),
-            'mime_type' => $uploadedFile->getClientMimeType() ?: $uploadedFile->getMimeType() ?: 'application/octet-stream',
+            'mime_type' => $uploadedFile->getMimeType() ?: $uploadedFile->getClientMimeType() ?: 'application/octet-stream',
             'size' => $uploadedFile->getSize() ?: 0,
-            'type' => $uploadedFile->getClientOriginalExtension() ?: 'bin',
+            'type' => $uploadedFile->guessExtension() ?: $uploadedFile->getClientOriginalExtension() ?: 'bin',
         ];
     }
 
@@ -109,9 +114,12 @@ class FileStorageService
             $this->deleteFile($oldFile);
         }
 
+        $content = is_string($file) ? $file : (string) file_get_contents($file->getRealPath());
+        $sha256 = hash('sha256', $content);
+
         $name = Str::uuid().'.pdf';
         $path = date('Y').'/'.date('m').'/'.$name;
-        Storage::disk($disk)->put($path, $file);
+        Storage::disk($disk)->put($path, $content);
 
         return $prescription->files()->create([
             'path' => $path,
@@ -119,6 +127,8 @@ class FileStorageService
             'location' => $disk,
             'filename' => $name,
             'mime_type' => 'application/pdf',
+            'size' => strlen($content),
+            'meta' => ['sha256' => $sha256],
             'user_id' => $prescription->user_id,
         ]);
     }

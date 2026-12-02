@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\JsonValidationResponse;
 use App\Models\File;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,7 +18,6 @@ class PatientMediaUploadRequest extends FormRequest
     {
         return true;
     }
-
 
     public function rules(): array
     {

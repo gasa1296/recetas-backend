@@ -5,7 +5,6 @@ namespace App\Http\Requests;
 use App\Http\Requests\Concerns\JsonValidationResponse;
 use App\Models\Examination;
 use App\Models\Patient;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -20,7 +19,6 @@ class ExaminationRequest extends FormRequest
     {
         return auth()->check();
     }
-
 
     public function rules(): array
     {

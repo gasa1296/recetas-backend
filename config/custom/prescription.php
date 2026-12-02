@@ -25,15 +25,15 @@ return [
     ],
     // Configuración de firma digital
     'signature' => [
-        // Certificado por defecto (fallback si el usuario no tiene certificado propio)
+        // Certificado institucional de respaldo gestionado dinámicamente en storage privado
         'default_certificate' => [
-            'path' => 'docker-compose/nginx/certs/recetas.localhost.crt',
-            'key_path' => 'docker-compose/nginx/certs/recetas.localhost.key',
+            'path' => 'pki/fallback/certificate.pem',
+            'key_path' => 'pki/fallback/private.key',
         ],
         // Time Stamping Authority (TSA)
         'tsa' => [
             'enabled' => env('TSA_ENABLED', false),
-            'url' => env('TSA_URL', 'http://timestamp.digicert.com'),
+            'url' => env('TSA_URL', 'https://timestamp.digicert.com'),
             // Hash algorithm: 'sha256', 'sha384', 'sha512'
             'hash_algorithm' => env('TSA_HASH_ALGORITHM', 'sha256'),
         ],
@@ -42,9 +42,13 @@ return [
     'certificate' => [
         // Ruta personalizada del archivo openssl.cnf (opcional)
         'openssl_conf' => env('OPENSSL_CONF', null),
+        // Clave dedicada para derivar passphrases de llaves privadas PKI (aislada de APP_KEY)
+        'pki_passphrase_key' => env('PKI_PASSPHRASE_KEY'),
         // Días de validez del certificado
         'validity_days' => (int) env('CERTIFICATE_VALIDITY_DAYS', 365),
         // Días antes de expirar para refrescar automáticamente
         'refresh_days_before_expiry' => (int) env('CERTIFICATE_REFRESH_DAYS_BEFORE_EXPIRY', 5),
     ],
+    // Requiere aprobación administrativa de credenciales médicas antes de emitir recetas firmadas
+    'require_medic_approval' => (bool) env('REQUIRE_MEDIC_APPROVAL', false),
 ];

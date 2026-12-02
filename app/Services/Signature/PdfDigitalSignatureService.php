@@ -33,8 +33,10 @@ class PdfDigitalSignatureService implements DigitalSignerInterface
             $privateKey = 'file://'.$signer->getCertificateKeyPath();
             $passphrase = $this->certificateManager->getPrivateKeyPassphrase($signer);
         } else {
-            $certificate = 'file://'.base_path(config('custom.prescription.signature.default_certificate.path'));
-            $privateKey = 'file://'.base_path(config('custom.prescription.signature.default_certificate.key_path'));
+            $fallback = $this->certificateManager->ensureFallbackCertificate();
+            $certificate = 'file://'.$fallback['certificate_path'];
+            $privateKey = 'file://'.$fallback['key_path'];
+            $passphrase = $fallback['passphrase'];
         }
 
         $signerName = trim("{$signer->first_name} {$signer->last_name}");

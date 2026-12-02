@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\SpecialtyRequest;
 use App\Http\Resources\SpecialtyResource;
+use App\Models\Specialty;
 use Illuminate\Http\JsonResponse;
 
 class SpecialtyController extends Controller
@@ -13,7 +14,13 @@ class SpecialtyController extends Controller
      */
     public function index(): JsonResponse
     {
+        $this->authorize('viewAny', Specialty::class);
+
         $specialty = auth()->user()->specialty;
+
+        if ($specialty) {
+            $this->authorize('view', $specialty);
+        }
 
         return $this->success(
             __('messages.operation_success'),
@@ -26,10 +33,19 @@ class SpecialtyController extends Controller
      */
     public function store(SpecialtyRequest $request): JsonResponse
     {
-        $specialty = auth()
-            ->user()
-            ->specialty()
-            ->create($request->validated());
+        $this->authorize('create', Specialty::class);
+
+        $user = auth()->user();
+        $specialty = $user->specialty()->first();
+
+        if ($specialty) {
+            $this->authorize('update', $specialty);
+            $specialty->update($request->validated());
+        } else {
+            $specialty = $user->specialty()->create($request->validated());
+        }
+
+        $user->setRelation('specialty', $specialty);
 
         return $this->success(
             __('messages.operation_success'),
@@ -42,14 +58,19 @@ class SpecialtyController extends Controller
      */
     public function update(SpecialtyRequest $request): JsonResponse
     {
+        $this->authorize('create', Specialty::class);
+
         $user = auth()->user();
-        $specialty = $user->specialty;
+        $specialty = $user->specialty()->first();
 
         if ($specialty) {
+            $this->authorize('update', $specialty);
             $specialty->update($request->validated());
         } else {
             $specialty = $user->specialty()->create($request->validated());
         }
+
+        $user->setRelation('specialty', $specialty);
 
         return $this->success(
             __('messages.operation_success'),

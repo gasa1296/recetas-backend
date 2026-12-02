@@ -4,16 +4,25 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\RoomRequest;
 use App\Http\Resources\RoomResource;
+use App\Models\Room;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class RoomController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $rooms = auth()->user()->rooms()->paginate(10);
+        $this->authorize('viewAny', Room::class);
+
+        $user = auth()->user();
+        $query = $user->hasRole('admin')
+            ? Room::query()->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
+            : $user->rooms();
+
+        $rooms = $query->paginate(10);
 
         return $this->success(
             __('messages.operation_success'),
@@ -26,6 +35,8 @@ class RoomController extends Controller
      */
     public function store(RoomRequest $request): JsonResponse
     {
+        $this->authorize('create', Room::class);
+
         $room = auth()->user()->rooms()->create($request->validated());
 
         return $this->success(
@@ -39,11 +50,16 @@ class RoomController extends Controller
      */
     public function show(int $room): JsonResponse
     {
-        $room = auth()->user()->rooms()->findOrFail($room);
+        $user = auth()->user();
+        $roomModel = $user->hasRole('admin')
+            ? Room::findOrFail($room)
+            : $user->rooms()->findOrFail($room);
+
+        $this->authorize('view', $roomModel);
 
         return $this->success(
             __('messages.operation_success'),
-            new RoomResource($room),
+            new RoomResource($roomModel),
         );
     }
 
@@ -52,12 +68,17 @@ class RoomController extends Controller
      */
     public function update(RoomRequest $request, int $room): JsonResponse
     {
-        $room = auth()->user()->rooms()->findOrFail($room);
-        $room->update($request->validated());
+        $user = auth()->user();
+        $roomModel = $user->hasRole('admin')
+            ? Room::findOrFail($room)
+            : $user->rooms()->findOrFail($room);
+
+        $this->authorize('update', $roomModel);
+        $roomModel->update($request->validated());
 
         return $this->success(
             __('messages.operation_success'),
-            new RoomResource($room),
+            new RoomResource($roomModel),
         );
     }
 
@@ -66,8 +87,13 @@ class RoomController extends Controller
      */
     public function destroy(int $room): JsonResponse
     {
-        $room = auth()->user()->rooms()->findOrFail($room);
-        $room->delete();
+        $user = auth()->user();
+        $roomModel = $user->hasRole('admin')
+            ? Room::findOrFail($room)
+            : $user->rooms()->findOrFail($room);
+
+        $this->authorize('delete', $roomModel);
+        $roomModel->delete();
 
         return $this->success(__('messages.operation_success'));
     }

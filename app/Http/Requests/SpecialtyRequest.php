@@ -3,8 +3,10 @@
 namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\JsonValidationResponse;
+use App\Models\Specialty;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class SpecialtyRequest extends FormRequest
 {
@@ -25,14 +27,23 @@ class SpecialtyRequest extends FormRequest
      */
     public function rules(): array
     {
-        $user = auth()->user();
-        $specialtyId = $user->specialty?->id;
+        $specialtyId = Specialty::where('user_id', auth()->id())->value('id');
 
         return [
             'name' => ['required', 'string', 'max:255'],
             'identification' => ['required', 'array'],
-            'identification.medic_society' => ['required', 'string', 'max:255', 'unique:specialties,identification->medic_society,'.$specialtyId],
-            'identification.medic_registration' => ['required', 'numeric', 'digits:7', 'unique:specialties,identification->medic_registration,'.$specialtyId],
+            'identification.medic_society' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('specialties', 'identification->medic_society')->ignore($specialtyId),
+            ],
+            'identification.medic_registration' => [
+                'required',
+                'numeric',
+                'digits:7',
+                Rule::unique('specialties', 'identification->medic_registration')->ignore($specialtyId),
+            ],
         ];
     }
 

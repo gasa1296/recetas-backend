@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -63,6 +64,11 @@ class Prescription extends Model
     public function dispensedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'dispensed_by_id');
+    }
+
+    public function dispensations(): HasMany
+    {
+        return $this->hasMany(PrescriptionDispensation::class)->orderByDesc('dispensed_at');
     }
 
     public function user(): BelongsTo
@@ -179,6 +185,9 @@ class Prescription extends Model
 
     protected function pressure(): Attribute
     {
-        return $this->scaledDecimal();
+        return Attribute::make(
+            get: fn (mixed $value) => is_null($value) || $value === '' ? null : (string) $value,
+            set: fn (mixed $value) => is_null($value) || trim((string) $value) === '' ? null : trim((string) $value),
+        );
     }
 }

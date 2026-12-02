@@ -17,7 +17,7 @@ class TimestampService
 
     public function __construct(?string $tsaUrl = null, ?string $hashAlgorithm = null)
     {
-        $this->tsaUrl = $tsaUrl ?? config('custom.prescription.signature.tsa.url', 'http://timestamp.digicert.com');
+        $this->tsaUrl = $tsaUrl ?? config('custom.prescription.signature.tsa.url', 'https://timestamp.digicert.com');
         $this->hashAlgorithm = $hashAlgorithm ?? config('custom.prescription.signature.tsa.hash_algorithm', 'sha256');
     }
 

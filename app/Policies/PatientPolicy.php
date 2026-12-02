@@ -12,7 +12,7 @@ class PatientPolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->hasRole(['medic', 'admin']) || (app()->environment('testing') && $user->roles->isEmpty());
+        return $user->hasRole(['medic', 'admin']);
     }
 
     /**
@@ -28,7 +28,7 @@ class PatientPolicy
      */
     public function create(User $user): bool
     {
-        return $user->hasRole(['medic', 'admin']) || (app()->environment('testing') && $user->roles->isEmpty());
+        return $user->hasRole(['medic', 'admin']);
     }
 
     /**

@@ -16,6 +16,7 @@ use App\Http\Controllers\RoomController;
 use App\Http\Controllers\SpecialtyController;
 use App\Http\Controllers\StatisticController;
 use App\Http\Controllers\VerificationController;
+use App\Http\Middleware\EnsureMedicAccessMiddleware;
 use Illuminate\Support\Facades\Route;
 
 (new class
@@ -61,20 +62,22 @@ use Illuminate\Support\Facades\Route;
 
     private function medicRoutes()
     {
-        Route::middleware('auth:sanctum')->name('profile')->group(function () {
-            Route::controller(GenericController::class)
-                ->name('generic.')
-                ->group(function () {
-                    Route::get('/genders', 'genders')->name('genders');
-                    Route::get('/prescription-status', 'prescriptionStatus')->name('prescription_status');
-                });
-
+        Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
             Route::controller(ProfileController::class)
                 ->name('profile.')
                 ->group(function () {
                     Route::get('/profile', 'index')->name('index');
                     Route::put('/profile', 'update')->name('update');
                     Route::delete('/profile', 'destroy')->name('destroy');
+                });
+        });
+
+        Route::middleware(['auth:sanctum', EnsureMedicAccessMiddleware::class, 'throttle:api'])->name('profile')->group(function () {
+            Route::controller(GenericController::class)
+                ->name('generic.')
+                ->group(function () {
+                    Route::get('/genders', 'genders')->name('genders');
+                    Route::get('/prescription-status', 'prescriptionStatus')->name('prescription_status');
                 });
 
             Route::controller(MedicamentController::class)
@@ -89,6 +92,7 @@ use Illuminate\Support\Facades\Route;
                 ->group(function () {
                     Route::get('/patients', 'index')->name('index');
                     Route::get('/patients/{patient}', 'show')->name('show');
+                    Route::get('/patients/{patient}/clinical-record', 'clinicalRecord')->name('clinical_record');
                     Route::post('/patients', 'store')->name('store');
                     Route::put('/patients/{patient}', 'update')->name('update');
                     Route::delete('/patients/{patient}', 'destroy')->name('destroy');
@@ -98,13 +102,15 @@ use Illuminate\Support\Facades\Route;
                 ->name('prescriptions.')
                 ->group(function () {
                     Route::get('/prescriptions', 'index')->name('index');
+                    Route::post('/prescriptions/clinical-check', 'clinicalCheck')->name('clinical_check');
                     Route::get('/prescriptions/{prescription}', 'show')->name('show');
                     Route::post('/prescriptions', 'store')->name('store');
                     Route::put('/prescriptions/{prescription}', 'update')->name('update');
                     Route::delete('/prescriptions/{prescription}', 'destroy')->name('destroy');
-                    Route::post('/prescriptions/{prescription}/finish', 'finishPrescription')->name('finish');
+                    Route::post('/prescriptions/{prescription}/clone', 'clonePrescription')->name('clone');
+                    Route::post('/prescriptions/{prescription}/finish', 'finishPrescription')->name('finish')->middleware('throttle:prescription-issue');
                     Route::post('/prescriptions/{prescription}/null', 'nullPrescription')->name('null');
-                    Route::post('/prescriptions/{prescription}/resend', 'resend')->name('resend');
+                    Route::post('/prescriptions/{prescription}/resend', 'resend')->name('resend')->middleware('throttle:prescription-resend');
                     Route::match(['get', 'post'], '/prescriptions/{prescription}/file', 'getFile')->name('file');
                 });
             Route::controller(SpecialtyController::class)
@@ -146,7 +152,7 @@ use Illuminate\Support\Facades\Route;
                 ->name('patients.media.')
                 ->group(function () {
                     Route::get('/patients/{patient}/media', 'index')->name('index');
-                    Route::post('/patients/{patient}/media', 'store')->name('store');
+                    Route::post('/patients/{patient}/media', 'store')->name('store')->middleware('throttle:media-upload');
                     Route::get('/patients/{patient}/media/{file}', 'show')->name('show');
                     Route::get('/patients/{patient}/media/{file}/stream', 'stream')->name('stream');
                     Route::get('/patients/{patient}/media/{file}/download', 'download')->name('download');
@@ -161,7 +167,7 @@ use Illuminate\Support\Facades\Route;
                     Route::get('/patients/{patient}/examinations/{examination}', 'show')->name('show');
                     Route::put('/patients/{patient}/examinations/{examination}', 'update')->name('update');
                     Route::delete('/patients/{patient}/examinations/{examination}', 'destroy')->name('destroy');
-                    Route::post('/patients/{patient}/examinations/{examination}/files', 'addFile')->name('files.add');
+                    Route::post('/patients/{patient}/examinations/{examination}/files', 'addFile')->name('files.add')->middleware('throttle:media-upload');
                     Route::delete('/patients/{patient}/examinations/{examination}/files/{file}', 'removeFile')->name('files.remove');
                 });
             Route::controller(StatisticController::class)

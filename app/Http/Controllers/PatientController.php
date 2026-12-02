@@ -7,6 +7,7 @@ use App\Http\Requests\SearchRequest;
 use App\Http\Resources\PatientCollection;
 use App\Http\Resources\PatientResource;
 use App\Models\Patient;
+use App\Services\Patient\PatientClinicalRecordService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,7 +20,11 @@ class PatientController extends Controller
     {
         $this->authorize('viewAny', Patient::class);
 
-        $patients = $request->user()->patients()->orderBy('created_at', 'desc');
+        $user = $request->user();
+        $patients = ($user->hasRole('admin')
+            ? Patient::query()->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
+            : $user->patients())
+            ->orderBy('created_at', 'desc');
 
         if ($request->has('search')) {
             $search = $request->input('search');
@@ -59,6 +64,23 @@ class PatientController extends Controller
         $this->authorize('view', $patientModel);
 
         return $this->success(__('messages.operation_success'), new PatientResource($patientModel));
+    }
+
+    /**
+     * Display the longitudinal 360-degree clinical record for a patient.
+     */
+    public function clinicalRecord(Request $request, int $patient, PatientClinicalRecordService $clinicalRecordService): JsonResponse
+    {
+        $patientModel = $request->user()->hasRole('admin')
+            ? Patient::findOrFail($patient)
+            : $request->user()->patients()->findOrFail($patient);
+
+        $this->authorize('view', $patientModel);
+
+        return $this->success(
+            __('messages.operation_success'),
+            $clinicalRecordService->build($patientModel),
+        );
     }
 
     /**

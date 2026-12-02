@@ -22,7 +22,14 @@ class PrescriptionAnalyticsService
         $query = Prescription::query();
 
         if (auth()->check()) {
-            $query->where('prescriptions.user_id', auth()->id());
+            $user = auth()->user();
+            if ($user->hasRole('admin')) {
+                if ($request->filled('user_id')) {
+                    $query->where('prescriptions.user_id', $request->integer('user_id'));
+                }
+            } else {
+                $query->where('prescriptions.user_id', $user->id);
+            }
         }
 
         if ($request->filled('room_id')) {
@@ -277,10 +284,12 @@ class PrescriptionAnalyticsService
 
         $distinctCounts = [];
         if (! empty($patientIds)) {
+            $user = auth()->user();
             $distinctCounts = DB::table('medicament_prescriptions as mp')
                 ->join('prescriptions as pr', 'mp.prescription_id', '=', 'pr.id')
                 ->whereIn('pr.patient_id', $patientIds)
-                ->when(auth()->check(), fn ($q) => $q->where('pr.user_id', auth()->id()))
+                ->when(auth()->check() && ! $user?->hasRole('admin'), fn ($q) => $q->where('pr.user_id', auth()->id()))
+                ->when(auth()->check() && $user?->hasRole('admin') && $request->filled('user_id'), fn ($q) => $q->where('pr.user_id', $request->integer('user_id')))
                 ->whereNull('mp.deleted_at')
                 ->select('pr.patient_id', DB::raw('COUNT(DISTINCT mp.medicament_id) as count'))
                 ->groupBy('pr.patient_id')

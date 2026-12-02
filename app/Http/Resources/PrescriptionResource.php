@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Services\Prescription\ClinicalSafetyService;
+use App\Services\Prescription\DispensationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -14,6 +16,21 @@ class PrescriptionResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $safetyService = app(ClinicalSafetyService::class);
+        $ledgerSummary = null;
+        $ledgerByMedId = collect();
+
+        if ($this->relationLoaded('dispensations') && $this->relationLoaded('medicaments')) {
+            $ledgerSummary = app(DispensationService::class)->getLedgerSummary($this->resource);
+            $ledgerByMedId = collect($ledgerSummary['items'])->keyBy('medicament_id');
+        }
+
+        $clinicalEvaluation = null;
+        if ($this->relationLoaded('medicaments')) {
+            $patient = $this->relationLoaded('patient') ? $this->patient : null;
+            $clinicalEvaluation = $safetyService->evaluate($this->medicaments, $this->allergy, $patient);
+        }
+
         return [
             'id' => $this->id,
             'user_id' => $this->user_id,
@@ -35,18 +52,32 @@ class PrescriptionResource extends JsonResource
             'patient' => $this->whenLoaded('patient', fn () => new PatientResource($this->patient)),
             'specialty' => $this->whenLoaded('specialty', fn () => new SpecialtyResource($this->specialty)),
             'dispensed_by' => $this->whenLoaded('dispensedBy', fn () => new MedicResource($this->dispensedBy)),
-            'medicaments' => $this->whenLoaded('medicaments', fn () => $this->medicaments->map(fn ($medicament) => [
-                'id' => $medicament->id,
-                'active_ingredient' => $medicament->active_ingredient,
-                'type' => $medicament->type,
-                'group' => $medicament->group,
-                'dosage' => $medicament->pivot->dosage,
-                'frequency' => $medicament->pivot->frequency,
-                'duration' => $medicament->pivot->duration,
-                'medicament_quantity' => $medicament->pivot->medicament_quantity,
-                'medicament_quantity_letters' => $medicament->pivot->medicament_quantity_letters,
-                'recommended_brand' => $medicament->pivot->recommended_brand,
-            ])),
+            'medicaments' => $this->whenLoaded('medicaments', fn () => $this->medicaments->map(function ($medicament) use ($ledgerByMedId, $safetyService) {
+                $ledger = $ledgerByMedId->get($medicament->id);
+                $prescribedQty = $medicament->pivot->medicament_quantity;
+
+                return [
+                    'id' => $medicament->id,
+                    'active_ingredient' => $medicament->active_ingredient,
+                    'concentration' => $medicament->concentration,
+                    'type' => $medicament->type,
+                    'group' => $medicament->group,
+                    'sanitary_registration' => $medicament->sanitary_registration,
+                    'presentation' => $medicament->presentation,
+                    'is_controlled_substance' => $safetyService->isControlled($medicament),
+                    'dosage' => $medicament->pivot->dosage,
+                    'frequency' => $medicament->pivot->frequency,
+                    'duration' => $medicament->pivot->duration,
+                    'medicament_quantity' => $prescribedQty,
+                    'dispensed_quantity' => $ledger['quantity_dispensed'] ?? 0,
+                    'remaining_quantity' => $ledger['quantity_remaining'] ?? ($prescribedQty !== null ? (int) $prescribedQty : 0),
+                    'medicament_quantity_letters' => $medicament->pivot->medicament_quantity_letters,
+                    'recommended_brand' => $medicament->pivot->recommended_brand,
+                ];
+            })),
+            'is_controlled_prescription' => $clinicalEvaluation['requires_special_control'] ?? false,
+            'clinical_alerts' => $clinicalEvaluation['alerts'] ?? [],
+            'dispensations' => $this->whenLoaded('dispensations', fn () => $ledgerSummary['dispensations'] ?? []),
             'status' => $this->status,
             'pretty_status' => $this->pretty_status,
             'prescription_hash' => $this->prescription_hash,

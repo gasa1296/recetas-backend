@@ -153,3 +153,29 @@ it('generates certificate with custom validity days', function () {
 
     expect($diffInDays)->toBeLessThanOrEqual(1);
 });
+
+it('detects already expired certificate as needing refresh', function () {
+    $user = User::factory()->create([
+        'certificate_expires_at' => now()->subDay(),
+    ]);
+
+    $service = new CertificateService;
+
+    expect($service->needsRefresh($user))->toBeTrue();
+});
+
+it('signs user certificates with the institutional root CA', function () {
+    Storage::fake('local');
+    $user = User::factory()->create([
+        'first_name' => 'Alice',
+        'last_name' => 'Smith',
+    ]);
+
+    $service = new CertificateService;
+    $result = $service->generateForUser($user);
+
+    $certDetails = openssl_x509_parse((string) Storage::disk('local')->get($result['certificate_path']));
+    expect($certDetails['subject']['CN'])->toBe('Alice Smith');
+    expect($certDetails['issuer']['CN'])->toContain('Root CA');
+    expect(Storage::disk('local')->exists('pki/ca/root-ca.pem'))->toBeTrue();
+});

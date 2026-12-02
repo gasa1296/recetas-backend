@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Patient;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -31,8 +32,8 @@ class PatientMediaResource extends JsonResource
             'meta' => $this->meta ?? [],
             'evolution_stage' => $this->meta['evolution_stage'] ?? null,
             'user' => new MedicResource($this->whenLoaded('user')),
-            'stream_url' => $this->model_type === \App\Models\Patient::class ? url("/api/patients/{$this->model_id}/media/{$this->id}/stream") : null,
-            'download_url' => $this->model_type === \App\Models\Patient::class ? url("/api/patients/{$this->model_id}/media/{$this->id}/download") : null,
+            'stream_url' => $this->model_type === Patient::class ? url("/api/patients/{$this->model_id}/media/{$this->id}/stream") : null,
+            'download_url' => $this->model_type === Patient::class ? url("/api/patients/{$this->model_id}/media/{$this->id}/download") : null,
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

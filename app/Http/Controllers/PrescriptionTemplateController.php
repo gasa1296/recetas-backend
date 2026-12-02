@@ -4,18 +4,25 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\PrescriptionTemplateRequest;
 use App\Http\Resources\PrescriptionTemplateResource;
+use App\Models\PrescriptionTemplate;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class PrescriptionTemplateController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $templates = auth()
-            ->user()
-            ->prescriptionTemplates()
+        $this->authorize('viewAny', PrescriptionTemplate::class);
+
+        $user = auth()->user();
+        $query = $user->hasRole('admin')
+            ? PrescriptionTemplate::query()->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
+            : $user->prescriptionTemplates();
+
+        $templates = $query
             ->with('medicaments')
             ->orderBy('created_at', 'desc')
             ->paginate(10);
@@ -31,6 +38,8 @@ class PrescriptionTemplateController extends Controller
      */
     public function store(PrescriptionTemplateRequest $request): JsonResponse
     {
+        $this->authorize('create', PrescriptionTemplate::class);
+
         $data = $request->validated();
 
         $template = auth()
@@ -53,10 +62,12 @@ class PrescriptionTemplateController extends Controller
      */
     public function show(int $prescriptionTemplate): JsonResponse
     {
-        $template = auth()
-            ->user()
-            ->prescriptionTemplates()
-            ->findOrFail($prescriptionTemplate);
+        $user = auth()->user();
+        $template = $user->hasRole('admin')
+            ? PrescriptionTemplate::findOrFail($prescriptionTemplate)
+            : $user->prescriptionTemplates()->findOrFail($prescriptionTemplate);
+
+        $this->authorize('view', $template);
 
         return $this->success(
             __('messages.operation_success'),
@@ -71,10 +82,13 @@ class PrescriptionTemplateController extends Controller
         PrescriptionTemplateRequest $request,
         int $prescriptionTemplate,
     ): JsonResponse {
-        $template = auth()
-            ->user()
-            ->prescriptionTemplates()
-            ->findOrFail($prescriptionTemplate);
+        $user = auth()->user();
+        $template = $user->hasRole('admin')
+            ? PrescriptionTemplate::findOrFail($prescriptionTemplate)
+            : $user->prescriptionTemplates()->findOrFail($prescriptionTemplate);
+
+        $this->authorize('update', $template);
+
         $data = $request->validated();
         $template->update($data);
 
@@ -93,10 +107,12 @@ class PrescriptionTemplateController extends Controller
      */
     public function destroy(int $prescriptionTemplate): JsonResponse
     {
-        $template = auth()
-            ->user()
-            ->prescriptionTemplates()
-            ->findOrFail($prescriptionTemplate);
+        $user = auth()->user();
+        $template = $user->hasRole('admin')
+            ? PrescriptionTemplate::findOrFail($prescriptionTemplate)
+            : $user->prescriptionTemplates()->findOrFail($prescriptionTemplate);
+
+        $this->authorize('delete', $template);
         $template->delete();
 
         return $this->success(

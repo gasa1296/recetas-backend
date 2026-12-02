@@ -20,7 +20,10 @@ class AppointmentController extends Controller
     {
         $this->authorize('viewAny', Appointment::class);
 
-        $query = auth()->user()->appointments()
+        $user = auth()->user();
+        $query = ($user->hasRole('admin')
+            ? Appointment::query()->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
+            : $user->appointments())
             ->with(['patient', 'room', 'specialty']);
 
         if ($request->filled('from')) {

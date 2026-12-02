@@ -128,6 +128,7 @@ test('profile update persists password when confirmation matches', function () {
         ->putJson('/api/profile', [
             'first_name' => $user->first_name,
             'last_name' => $user->last_name,
+            'current_password' => 'password',
             'password' => 'newpass1',
             'password_confirmation' => 'newpass1',
         ]);
