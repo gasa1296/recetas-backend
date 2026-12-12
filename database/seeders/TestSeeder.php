@@ -29,10 +29,10 @@ class TestSeeder extends Seeder
     {
         $certificate = app(CertificateService::class)->generateForUser($user);
 
-        $user->update([
+        $user->forceFill([
             'certificate_path' => $certificate['certificate_path'],
             'certificate_key_path' => $certificate['key_path'],
             'certificate_expires_at' => $certificate['expires_at'],
-        ]);
+        ])->save();
     }
 }

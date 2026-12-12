@@ -7,6 +7,8 @@ use App\Models\Room;
 use App\Models\Specialty;
 use App\Models\User;
 use App\Notifications\PrescriptionReadyNotification;
+use App\Services\CertificateService;
+use App\Services\Media\FileStorageService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -528,8 +530,10 @@ test('prescriptions destroy soft deletes a draft prescription', function () {
 });
 
 test('prescriptions finish requires authentication', function () {
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
     $response = $this->postJson('/api/prescriptions/1/finish', [
-        'signature' => base64_encode('test'),
+        'signature' => $validPngBase64,
     ]);
 
     $response->assertStatus(401);
@@ -566,9 +570,11 @@ test('prescriptions finish only allows drafting prescriptions', function () {
         ->for($specialty, 'specialty')
         ->create(['status' => config('custom.prescription.status_keys.active')]);
 
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
     $response = $this->actingAs($user, 'sanctum')
         ->postJson('/api/prescriptions/'.$prescription->id.'/finish', [
-            'signature' => base64_encode('test'),
+            'signature' => $validPngBase64,
         ]);
 
     $response->assertNotFound();
@@ -576,6 +582,13 @@ test('prescriptions finish only allows drafting prescriptions', function () {
 
 test('prescriptions finish generates signed pdf and activates prescription', function () {
     $user = User::factory()->create();
+    $cert = app(CertificateService::class)->generateForUser($user);
+    $user->forceFill([
+        'certificate_path' => $cert['certificate_path'],
+        'certificate_key_path' => $cert['key_path'],
+        'certificate_expires_at' => $cert['expires_at'],
+    ])->save();
+
     $room = Room::factory()->for($user)->create();
     $patient = Patient::factory()->create();
     $specialty = Specialty::factory()->for($user)->create();
@@ -586,9 +599,11 @@ test('prescriptions finish generates signed pdf and activates prescription', fun
         ->for($specialty, 'specialty')
         ->create(['status' => config('custom.prescription.status_keys.draft')]);
 
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
     $response = $this->actingAs($user, 'sanctum')
         ->postJson('/api/prescriptions/'.$prescription->id.'/finish', [
-            'signature' => base64_encode('test'),
+            'signature' => $validPngBase64,
         ]);
 
     $response->assertSuccessful()
@@ -620,7 +635,9 @@ test('prescriptions finish generates signed pdf and activates prescription', fun
     }
 });
 
-test('prescriptions finish uses default certificate when user has no certificate', function () {
+test('prescriptions finish uses default certificate when user has no certificate and fallback is enabled', function () {
+    config(['custom.prescription.signature.allow_fallback_certificate' => true]);
+
     $user = User::factory()->create([
         'certificate_path' => null,
         'certificate_key_path' => null,
@@ -635,9 +652,11 @@ test('prescriptions finish uses default certificate when user has no certificate
         ->for($specialty, 'specialty')
         ->create(['status' => config('custom.prescription.status_keys.draft')]);
 
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
     $response = $this->actingAs($user, 'sanctum')
         ->postJson('/api/prescriptions/'.$prescription->id.'/finish', [
-            'signature' => base64_encode('test'),
+            'signature' => $validPngBase64,
         ]);
 
     $response->assertSuccessful()
@@ -647,12 +666,26 @@ test('prescriptions finish uses default certificate when user has no certificate
         'id' => $prescription->id,
         'status' => config('custom.prescription.status_keys.active'),
     ]);
+
+    $this->assertDatabaseHas('audit_logs', [
+        'event' => 'prescription.fallback_signature_used',
+        'auditable_id' => $user->id,
+    ]);
 });
 
 test('prescriptions finish can use saved signature from user profile without providing signature in payload', function () {
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
     $user = User::factory()->create([
-        'saved_signature' => base64_encode('saved-signature-data'),
+        'saved_signature' => $validPngBase64,
     ]);
+    $cert = app(CertificateService::class)->generateForUser($user);
+    $user->forceFill([
+        'certificate_path' => $cert['certificate_path'],
+        'certificate_key_path' => $cert['key_path'],
+        'certificate_expires_at' => $cert['expires_at'],
+    ])->save();
+
     $room = Room::factory()->for($user)->create();
     $patient = Patient::factory()->create();
     $specialty = Specialty::factory()->for($user)->create();
@@ -677,6 +710,13 @@ test('prescriptions finish can use saved signature from user profile without pro
 
 test('prescriptions finish can persist new signature to profile when save_signature is true', function () {
     $user = User::factory()->create(['saved_signature' => null]);
+    $cert = app(CertificateService::class)->generateForUser($user);
+    $user->forceFill([
+        'certificate_path' => $cert['certificate_path'],
+        'certificate_key_path' => $cert['key_path'],
+        'certificate_expires_at' => $cert['expires_at'],
+    ])->save();
+
     $room = Room::factory()->for($user)->create();
     $patient = Patient::factory()->create();
     $specialty = Specialty::factory()->for($user)->create();
@@ -687,7 +727,7 @@ test('prescriptions finish can persist new signature to profile when save_signat
         ->for($specialty, 'specialty')
         ->create(['status' => config('custom.prescription.status_keys.draft')]);
 
-    $newSig = base64_encode('newly-drawn-signature');
+    $newSig = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
     $response = $this->actingAs($user, 'sanctum')
         ->postJson('/api/prescriptions/'.$prescription->id.'/finish', [
@@ -863,12 +903,19 @@ test('public prescription returns pdf when format=pdf query parameter is present
             'prescription_hash' => 'test-pdf-hash-99999',
         ]);
 
-    $prescription->handleUploadFile('%PDF-1.7 dummy pdf content', 'signed');
+    app(FileStorageService::class)->storePrescriptionPdf($prescription, '%PDF-1.7 dummy pdf content', 'signed');
 
     $this->get('/api/public/prescriptions/test-pdf-hash-99999?format=pdf')
         ->assertForbidden();
 
-    $response = $this->get('/api/public/prescriptions/test-pdf-hash-99999?format=pdf&verification_code=5678');
+    $unlock = $this->postJson('/api/public/prescriptions/test-pdf-hash-99999/unlock', [
+        'verification_code' => '5678',
+    ])->assertSuccessful();
+
+    $token = $unlock->json('data.unlock_token');
+
+    $response = $this->withHeader('X-Phi-Unlock-Token', $token)
+        ->get('/api/public/prescriptions/test-pdf-hash-99999?format=pdf');
 
     $response->assertSuccessful();
     expect($response->headers->get('Content-Type'))->toContain('application/pdf');
@@ -902,7 +949,7 @@ test('public prescription returns web verification view for browser / qr scan', 
             'prescription_hash' => 'test-web-view-hash-999',
         ]);
 
-    $prescription->handleUploadFile('%PDF-1.7 dummy pdf content', 'signed');
+    app(FileStorageService::class)->storePrescriptionPdf($prescription, '%PDF-1.7 dummy pdf content', 'signed');
 
     $response = $this->get('/public/prescriptions/test-web-view-hash-999', [
         'Accept' => 'text/html',
@@ -917,7 +964,12 @@ test('public prescription returns web verification view for browser / qr scan', 
         ->assertSee('test-web-view-hash-999')
         ->assertSee('Prescripción Médica Válida y Vigente');
 
-    $unlockedResponse = $this->get('/public/prescriptions/test-web-view-hash-999?verification_code=7766', [
+    $postUnlock = $this->post('/public/prescriptions/test-web-view-hash-999/unlock', [
+        'verification_code' => '7766',
+    ]);
+    $postUnlock->assertRedirect('/public/prescriptions/test-web-view-hash-999');
+
+    $unlockedResponse = $this->get('/public/prescriptions/test-web-view-hash-999', [
         'Accept' => 'text/html',
     ]);
 
@@ -970,7 +1022,7 @@ test('public prescription returns json when format=json query parameter is prese
             'prescription_hash' => 'test-json-query-hash-123',
         ]);
 
-    $prescription->handleUploadFile('%PDF-1.7 dummy pdf content', 'signed');
+    app(FileStorageService::class)->storePrescriptionPdf($prescription, '%PDF-1.7 dummy pdf content', 'signed');
 
     $response = $this->getJson('/api/public/prescriptions/test-json-query-hash-123?format=json');
 
@@ -1227,7 +1279,7 @@ test('prescription ready notification attaches file from cloud storage disk', fu
     expect($mailMessage->rawAttachments[0]['name'])->toBe('sample.pdf');
 });
 
-test('prescription handleUploadFile saves to configured default disk', function () {
+test('file storage storePrescriptionPdf saves to configured default disk', function () {
     Storage::fake('s3');
     config(['filesystems.default' => 's3']);
 
@@ -1237,7 +1289,7 @@ test('prescription handleUploadFile saves to configured default disk', function 
     $patient = Patient::factory()->for($doctor)->create();
     $prescription = Prescription::factory()->for($doctor)->for($patient, 'patient')->for($room, 'room')->for($specialty, 'specialty')->create();
 
-    $prescription->handleUploadFile('%PDF-1.4 fake binary', 'signed');
+    app(FileStorageService::class)->storePrescriptionPdf($prescription, '%PDF-1.4 fake binary', 'signed');
 
     $file = $prescription->fresh()->signed_file;
     expect($file)->not->toBeNull();

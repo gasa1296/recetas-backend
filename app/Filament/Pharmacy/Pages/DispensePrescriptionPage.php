@@ -45,8 +45,10 @@ class DispensePrescriptionPage extends Page
 
     public bool $isControlledPrescription = false;
 
-    public function lookupPrescription(): void
-    {
+    public function lookupPrescription(
+        DispensationService $dispensationService,
+        ClinicalSafetyService $safetyService,
+    ): void {
         $raw = trim($this->searchHash);
         $hash = $raw;
 
@@ -79,11 +81,13 @@ class DispensePrescriptionPage extends Page
             return;
         }
 
-        $this->hydratePrescriptionState($prescription);
+        $this->hydratePrescriptionState($prescription, $dispensationService, $safetyService);
     }
 
-    public function submitDispensation(): void
-    {
+    public function submitDispensation(
+        DispensationService $dispensationService,
+        ClinicalSafetyService $safetyService,
+    ): void {
         if (! $this->loadedPrescriptionId) {
             return;
         }
@@ -111,8 +115,20 @@ class DispensePrescriptionPage extends Page
             }
         }
 
+        if (empty($items)) {
+            Notification::make()
+                ->title('Error de validación')
+                ->body('Debe indicar al menos una cantidad mayor a cero para registrar la dispensación.')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
         try {
-            app(DispensationService::class)->dispense($this->loadedPrescriptionId, $actor, [
+            $prescriptionModel = $this->loadedPrescription ?? Prescription::findOrFail($this->loadedPrescriptionId);
+
+            $dispensationService->dispense($prescriptionModel, $actor, [
                 'pharmacy_name' => $this->pharmacyName,
                 'notes' => $this->notes,
                 'items' => $items,
@@ -128,7 +144,7 @@ class DispensePrescriptionPage extends Page
                 'dispensations.dispensedBy',
             ])->findOrFail($this->loadedPrescriptionId);
 
-            $this->hydratePrescriptionState($fresh);
+            $this->hydratePrescriptionState($fresh, $dispensationService, $safetyService);
             $this->notes = '';
 
             Notification::make()
@@ -146,17 +162,19 @@ class DispensePrescriptionPage extends Page
         }
     }
 
-    protected function hydratePrescriptionState(Prescription $prescription): void
-    {
+    protected function hydratePrescriptionState(
+        Prescription $prescription,
+        DispensationService $dispensationService,
+        ClinicalSafetyService $safetyService,
+    ): void {
         $this->loadedPrescription = $prescription;
         $this->loadedPrescriptionId = $prescription->id;
 
-        $summary = app(DispensationService::class)->getLedgerSummary($prescription);
+        $summary = $dispensationService->getLedgerSummary($prescription);
         $this->ledgerItems = $summary['items'];
         $this->dispensations = $summary['dispensations'];
 
-        $safety = app(ClinicalSafetyService::class);
-        $this->isControlledPrescription = $prescription->medicaments->contains(fn ($m) => $safety->isControlled($m));
+        $this->isControlledPrescription = $prescription->medicaments->contains(fn ($m): bool => $safetyService->isControlled($m));
 
         $this->quantities = [];
         $this->lots = [];

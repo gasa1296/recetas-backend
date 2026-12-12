@@ -45,12 +45,14 @@ class UserForm
                     ->schema([
                         FileUpload::make('certificate_path')
                             ->label('Certificado (.crt, .pem)')
+                            ->disk('local')
                             ->acceptedFileTypes(['application/x-x509-ca-cert', 'application/pem-certificate-chain', 'application/octet-stream'])
                             ->directory('certificates')
                             ->visibility('private')
                             ->columnSpanFull(),
                         FileUpload::make('certificate_key_path')
                             ->label('Llave Privada (.key, .pem)')
+                            ->disk('local')
                             ->acceptedFileTypes(['application/x-pem-key', 'application/octet-stream'])
                             ->directory('certificates')
                             ->visibility('private')

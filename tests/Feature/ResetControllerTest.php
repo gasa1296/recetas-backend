@@ -67,15 +67,17 @@ test('password request authorizes public access without authentication', functio
     Notification::assertSentTo($user, ResetPassword::class);
 });
 
-test('password request returns error when no user matches the email', function () {
+test('password request returns generic success when no user matches the email to prevent enumeration', function () {
     Notification::fake();
 
     $response = $this->postJson('/api/password/request', [
         'email' => 'nobody@example.com',
     ]);
 
-    $response->assertStatus(400)
-        ->assertJsonStructure(['success', 'message', 'errors' => ['email']]);
+    $response->assertSuccessful()
+        ->assertJsonStructure(['success', 'message', 'data']);
+
+    Notification::assertNothingSent();
 });
 
 test('password reset rejects invalid request structure', function (array $payload, array $errors) {

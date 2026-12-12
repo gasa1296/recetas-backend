@@ -9,7 +9,6 @@ use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
-use Filament\Actions\ForceDeleteBulkAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TrashedFilter;
@@ -41,8 +40,6 @@ class UsersTable
                 TextColumn::make('roles.name')
                     ->badge()
                     ->separator(','),
-                TextColumn::make('signature_hash')
-                    ->searchable(),
                 TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable()
@@ -65,21 +62,25 @@ class UsersTable
                     ->color('success')
                     ->requiresConfirmation()
                     ->visible(fn (User $record): bool => is_null($record->medic_verified_at) && $record->hasRole('medic'))
-                    ->action(function (User $record): void {
+                    ->action(function (
+                        User $record,
+                        CertificateManagerInterface $certificateManager,
+                        AuditLoggerService $auditLogger,
+                    ): void {
                         $updates = [
                             'medic_verified_at' => now(),
                             'email_verified_at' => $record->email_verified_at ?? now(),
                         ];
 
                         if (! $record->hasValidCertificate()) {
-                            $cert = app(CertificateManagerInterface::class)->generateForUser($record);
+                            $cert = $certificateManager->generateForUser($record);
                             $updates['certificate_path'] = $cert['certificate_path'];
                             $updates['certificate_key_path'] = $cert['key_path'];
                             $updates['certificate_expires_at'] = $cert['expires_at'];
                         }
 
-                        $record->update($updates);
-                        app(AuditLoggerService::class)->log('medic.verified', $record, [
+                        $record->forceFill($updates)->save();
+                        $auditLogger->log('medic.verified', $record, [
                             'identification' => $record->identification,
                         ]);
                     }),
@@ -88,7 +89,6 @@ class UsersTable
             ->toolbarActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
-                    ForceDeleteBulkAction::make(),
                     RestoreBulkAction::make(),
                 ]),
             ]);

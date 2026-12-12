@@ -2,12 +2,11 @@
 
 namespace App\Services\Statistics;
 
+use App\DTOs\AnalyticsFilter;
 use App\Models\Brand;
 use App\Models\Laboratory;
 use App\Models\Prescription;
-use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -15,33 +14,32 @@ use Illuminate\Support\Facades\DB;
 class PrescriptionAnalyticsService
 {
     /**
-     * Build the filtered prescription query based on request parameters.
+     * Build the filtered prescription query based on validated AnalyticsFilter DTO.
      */
-    public function buildFilteredQuery(Request $request): Builder
+    public function buildFilteredQuery(AnalyticsFilter $filter): Builder
     {
         $query = Prescription::query();
 
-        if (auth()->check()) {
-            $user = auth()->user();
-            if ($user->hasRole('admin')) {
-                if ($request->filled('user_id')) {
-                    $query->where('prescriptions.user_id', $request->integer('user_id'));
+        if ($filter->actor !== null) {
+            if ($filter->actor->hasRole('admin')) {
+                if ($filter->userId !== null) {
+                    $query->where('prescriptions.user_id', $filter->userId);
                 }
             } else {
-                $query->where('prescriptions.user_id', $user->id);
+                $query->where('prescriptions.user_id', $filter->actor->id);
             }
         }
 
-        if ($request->filled('room_id')) {
-            $query->where('prescriptions.room_id', $request->integer('room_id'));
+        if ($filter->roomId !== null) {
+            $query->where('prescriptions.room_id', $filter->roomId);
         }
 
-        if ($request->filled('from')) {
-            $query->where('prescriptions.created_at', '>=', Carbon::parse($request->input('from'))->startOfDay());
+        if ($filter->from !== null) {
+            $query->where('prescriptions.created_at', '>=', $filter->from);
         }
 
-        if ($request->filled('to')) {
-            $query->where('prescriptions.created_at', '<=', Carbon::parse($request->input('to'))->endOfDay());
+        if ($filter->to !== null) {
+            $query->where('prescriptions.created_at', '<=', $filter->to);
         }
 
         return $query;
@@ -52,9 +50,9 @@ class PrescriptionAnalyticsService
      *
      * @return array<string, mixed>
      */
-    public function getOverview(Request $request): array
+    public function getOverview(AnalyticsFilter $filter): array
     {
-        $prescriptionQuery = $this->buildFilteredQuery($request);
+        $prescriptionQuery = $this->buildFilteredQuery($filter);
         $prescriptionSubquery = (clone $prescriptionQuery)->select('prescriptions.id');
 
         $activeKey = (int) config('custom.prescription.status_keys.active', 1);
@@ -97,7 +95,7 @@ class PrescriptionAnalyticsService
             'dispensed_prescriptions' => $dispensedPrescriptions,
             'total_patients_attended' => $totalPatientsAttended,
             'total_medicaments_prescribed' => $totalMedicamentsPrescribed,
-            'total_units_prescribed' => (int) $totalUnitsPrescribed,
+            'total_units_prescribed' => $totalUnitsPrescribed,
             'average_medicaments_per_prescription' => $avgMedicaments,
         ];
     }
@@ -107,10 +105,9 @@ class PrescriptionAnalyticsService
      *
      * @return array{data: Collection, total_items: int}
      */
-    public function getByMedicament(Request $request): array
+    public function getByMedicament(AnalyticsFilter $filter): array
     {
-        $prescriptionSubquery = $this->buildFilteredQuery($request)->select('prescriptions.id');
-        $limit = $request->integer('limit', 10);
+        $prescriptionSubquery = $this->buildFilteredQuery($filter)->select('prescriptions.id');
 
         $totalItems = DB::table('medicament_prescriptions')
             ->whereIn('prescription_id', $prescriptionSubquery)
@@ -131,7 +128,7 @@ class PrescriptionAnalyticsService
             )
             ->groupBy('m.id', 'm.active_ingredient', 'm.type', 'm.group')
             ->orderByDesc('prescription_count')
-            ->limit($limit)
+            ->limit($filter->limit)
             ->get()
             ->map(function ($item) use ($totalItems) {
                 $item->percentage = $totalItems > 0
@@ -153,15 +150,14 @@ class PrescriptionAnalyticsService
      *
      * @return array{data: Collection, total_branded: int}
      */
-    public function getByBrand(Request $request): array
+    public function getByBrand(AnalyticsFilter $filter): array
     {
-        $prescriptionSubquery = $this->buildFilteredQuery($request)->select('prescriptions.id');
-        $limit = $request->integer('limit', 10);
+        $prescriptionSubquery = $this->buildFilteredQuery($filter)->select('prescriptions.id');
 
         $totalBranded = DB::table('medicament_prescriptions')
             ->whereIn('prescription_id', $prescriptionSubquery)
             ->whereNull('deleted_at')
-            ->where(function ($q) {
+            ->where(function ($q): void {
                 $q->whereNotNull('recommended_brand')
                     ->where('recommended_brand', '!=', '')
                     ->orWhereNotNull('brand_id');
@@ -173,7 +169,7 @@ class PrescriptionAnalyticsService
             ->leftJoin('laboratories as l', 'b.laboratory_id', '=', 'l.id')
             ->whereIn('mp.prescription_id', $prescriptionSubquery)
             ->whereNull('mp.deleted_at')
-            ->where(function ($q) {
+            ->where(function ($q): void {
                 $q->whereNotNull('mp.recommended_brand')
                     ->where('mp.recommended_brand', '!=', '')
                     ->orWhereNotNull('mp.brand_id');
@@ -185,7 +181,7 @@ class PrescriptionAnalyticsService
             )
             ->groupBy(DB::raw('COALESCE(b.name, mp.recommended_brand)'), 'l.name')
             ->orderByDesc('prescription_count')
-            ->limit($limit)
+            ->limit($filter->limit)
             ->get()
             ->map(function ($item) use ($totalBranded) {
                 $item->percentage = $totalBranded > 0
@@ -206,10 +202,9 @@ class PrescriptionAnalyticsService
      *
      * @return array{data: Collection, total_items: int}
      */
-    public function getByLaboratory(Request $request): array
+    public function getByLaboratory(AnalyticsFilter $filter): array
     {
-        $prescriptionSubquery = $this->buildFilteredQuery($request)->select('prescriptions.id');
-        $limit = $request->integer('limit', 10);
+        $prescriptionSubquery = $this->buildFilteredQuery($filter)->select('prescriptions.id');
 
         $totalWithLab = DB::table('medicament_prescriptions as mp')
             ->leftJoin('laboratories as l_direct', 'mp.laboratory_id', '=', 'l_direct.id')
@@ -217,7 +212,7 @@ class PrescriptionAnalyticsService
             ->leftJoin('laboratories as l_brand', 'b.laboratory_id', '=', 'l_brand.id')
             ->whereIn('mp.prescription_id', $prescriptionSubquery)
             ->whereNull('mp.deleted_at')
-            ->where(function ($q) {
+            ->where(function ($q): void {
                 $q->whereNotNull('l_direct.name')
                     ->orWhereNotNull('l_brand.name');
             })
@@ -229,7 +224,7 @@ class PrescriptionAnalyticsService
             ->leftJoin('laboratories as l_brand', 'b.laboratory_id', '=', 'l_brand.id')
             ->whereIn('mp.prescription_id', $prescriptionSubquery)
             ->whereNull('mp.deleted_at')
-            ->where(function ($q) {
+            ->where(function ($q): void {
                 $q->whereNotNull('l_direct.name')
                     ->orWhereNotNull('l_brand.name');
             })
@@ -240,7 +235,7 @@ class PrescriptionAnalyticsService
             )
             ->groupBy(DB::raw('COALESCE(l_direct.name, l_brand.name)'), DB::raw('COALESCE(l_direct.country, l_brand.country)'))
             ->orderByDesc('prescription_count')
-            ->limit($limit)
+            ->limit($filter->limit)
             ->get()
             ->map(function ($item) use ($totalWithLab) {
                 $item->percentage = $totalWithLab > 0
@@ -259,10 +254,9 @@ class PrescriptionAnalyticsService
     /**
      * Statistics by patient.
      */
-    public function getByPatient(Request $request): Collection
+    public function getByPatient(AnalyticsFilter $filter): Collection
     {
-        $prescriptionQuery = $this->buildFilteredQuery($request);
-        $limit = $request->integer('limit', 10);
+        $prescriptionQuery = $this->buildFilteredQuery($filter);
 
         $patientList = (clone $prescriptionQuery)
             ->join('patients as p', 'prescriptions.patient_id', '=', 'p.id')
@@ -277,19 +271,18 @@ class PrescriptionAnalyticsService
             )
             ->groupBy('p.id', 'p.first_name', 'p.last_name', 'p.identification', 'p.gender')
             ->orderByDesc('prescriptions_count')
-            ->limit($limit)
+            ->limit($filter->limit)
             ->get();
 
         $patientIds = $patientList->pluck('patient_id')->filter()->all();
 
         $distinctCounts = [];
         if (! empty($patientIds)) {
-            $user = auth()->user();
+            $filteredPrescriptionIds = (clone $prescriptionQuery)->select('prescriptions.id');
             $distinctCounts = DB::table('medicament_prescriptions as mp')
                 ->join('prescriptions as pr', 'mp.prescription_id', '=', 'pr.id')
+                ->whereIn('pr.id', $filteredPrescriptionIds)
                 ->whereIn('pr.patient_id', $patientIds)
-                ->when(auth()->check() && ! $user?->hasRole('admin'), fn ($q) => $q->where('pr.user_id', auth()->id()))
-                ->when(auth()->check() && $user?->hasRole('admin') && $request->filled('user_id'), fn ($q) => $q->where('pr.user_id', $request->integer('user_id')))
                 ->whereNull('mp.deleted_at')
                 ->select('pr.patient_id', DB::raw('COUNT(DISTINCT mp.medicament_id) as count'))
                 ->groupBy('pr.patient_id')
@@ -308,9 +301,9 @@ class PrescriptionAnalyticsService
     /**
      * Monthly or daily prescription timeline.
      */
-    public function getTimeline(Request $request): Collection
+    public function getTimeline(AnalyticsFilter $filter): Collection
     {
-        $prescriptionQuery = $this->buildFilteredQuery($request);
+        $prescriptionQuery = $this->buildFilteredQuery($filter);
         $driver = DB::connection()->getDriverName();
 
         $periodExpr = match ($driver) {

@@ -77,9 +77,14 @@ class FileStorageService
 
         $defaultHeaders = [
             'Content-Type' => $file->mime_type ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
         ];
 
-        return Storage::disk($disk)->download($file->path, $name, array_merge($defaultHeaders, $headers));
+        $mergedHeaders = array_merge($defaultHeaders, $headers);
+        $mergedHeaders['X-Content-Type-Options'] = 'nosniff';
+
+        return Storage::disk($disk)->download($file->path, $name, $mergedHeaders);
     }
 
     /**

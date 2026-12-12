@@ -27,12 +27,7 @@ use Spatie\Permission\Traits\HasRoles;
     'phone',
     'email',
     'password',
-    'signature_hash',
     'saved_signature',
-    'certificate_path',
-    'certificate_key_path',
-    'certificate_expires_at',
-    'medic_verified_at',
 ])]
 #[Hidden(['password', 'remember_token', 'signature_hash', 'certificate_path', 'certificate_key_path'])]
 class User extends Authenticatable implements FilamentUser

@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StatisticsFilterRequest;
 use App\Services\Statistics\PrescriptionAnalyticsService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 class StatisticController extends Controller
 {
@@ -15,20 +15,20 @@ class StatisticController extends Controller
     /**
      * General KPI metrics.
      */
-    public function overview(Request $request): JsonResponse
+    public function overview(StatisticsFilterRequest $request): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'data' => $this->analyticsService->getOverview($request),
+            'data' => $this->analyticsService->getOverview($request->toFilter()),
         ]);
     }
 
     /**
      * Statistics by active ingredient / medicament.
      */
-    public function byMedicament(Request $request): JsonResponse
+    public function byMedicament(StatisticsFilterRequest $request): JsonResponse
     {
-        $result = $this->analyticsService->getByMedicament($request);
+        $result = $this->analyticsService->getByMedicament($request->toFilter());
 
         return response()->json([
             'success' => true,
@@ -40,9 +40,9 @@ class StatisticController extends Controller
     /**
      * Statistics by recommended brand.
      */
-    public function byBrand(Request $request): JsonResponse
+    public function byBrand(StatisticsFilterRequest $request): JsonResponse
     {
-        $result = $this->analyticsService->getByBrand($request);
+        $result = $this->analyticsService->getByBrand($request->toFilter());
 
         return response()->json([
             'success' => true,
@@ -54,9 +54,9 @@ class StatisticController extends Controller
     /**
      * Statistics by pharmaceutical laboratory.
      */
-    public function byLaboratory(Request $request): JsonResponse
+    public function byLaboratory(StatisticsFilterRequest $request): JsonResponse
     {
-        $result = $this->analyticsService->getByLaboratory($request);
+        $result = $this->analyticsService->getByLaboratory($request->toFilter());
 
         return response()->json([
             'success' => true,
@@ -68,22 +68,22 @@ class StatisticController extends Controller
     /**
      * Statistics by patient (top prescribed patients and adherence indicators).
      */
-    public function byPatient(Request $request): JsonResponse
+    public function byPatient(StatisticsFilterRequest $request): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'data' => $this->analyticsService->getByPatient($request),
+            'data' => $this->analyticsService->getByPatient($request->toFilter()),
         ]);
     }
 
     /**
      * Monthly or daily prescription timeline.
      */
-    public function timeline(Request $request): JsonResponse
+    public function timeline(StatisticsFilterRequest $request): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'data' => $this->analyticsService->getTimeline($request),
+            'data' => $this->analyticsService->getTimeline($request->toFilter()),
         ]);
     }
 

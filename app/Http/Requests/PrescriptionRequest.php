@@ -3,7 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\JsonValidationResponse;
-use App\Models\Brand;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,7 +19,7 @@ class PrescriptionRequest extends FormRequest
         return auth()->check();
     }
 
-    public function prepareForValidation()
+    public function prepareForValidation(): void
     {
         $pressure = $this->input('pressure');
         if ($this->has('pressure')) {
@@ -30,71 +30,53 @@ class PrescriptionRequest extends FormRequest
         }
 
         $this->merge([
-            'specialty_id' => auth()->user()->specialty?->id,
-            'status' => config('custom.prescription.status_keys.draft'),
+            'specialty_id' => auth()->user()?->specialty?->id,
         ]);
-        $formatter = new \NumberFormatter(app()->getLocale(), \NumberFormatter::SPELLOUT);
-        $medicaments = $this->input('medicaments', []);
-        $directBrandIds = [];
-        $recommendedNames = [];
-        foreach ($medicaments as $m) {
-            if (! empty($m['brand_id']) && empty($m['laboratory_id'])) {
-                $directBrandIds[] = $m['brand_id'];
-            } elseif (empty($m['brand_id']) && ! empty($m['recommended_brand'])) {
-                $recommendedNames[] = $m['recommended_brand'];
-            }
+
+        if (! $this->has('medicaments')) {
+            return;
         }
 
-        $brandsById = ! empty($directBrandIds) ? Brand::whereIn('id', array_unique($directBrandIds))->get()->keyBy('id') : collect();
-        $brandsByName = collect();
-        if (! empty($recommendedNames)) {
-            $brandsByName = Brand::where(function ($q) use ($recommendedNames) {
-                foreach (array_unique($recommendedNames) as $name) {
-                    $q->orWhere('name', 'like', "%{$name}%");
-                }
-            })->get();
+        $rawMedicaments = $this->input('medicaments');
+        if (! is_array($rawMedicaments)) {
+            return;
         }
 
-        $this->offsetUnset('medicaments');
+        if (empty($rawMedicaments)) {
+            $this->merge(['medicaments' => []]);
 
-        foreach ($medicaments as $medicament) {
-            if (empty($medicament['id'])) {
+            return;
+        }
+
+        $normalized = [];
+        foreach ($rawMedicaments as $index => $medicament) {
+            if (! is_array($medicament)) {
+                $normalized[$index] = $medicament;
+
                 continue;
             }
-            $id = $medicament['id'];
-            $brandId = $medicament['brand_id'] ?? null;
-            $laboratoryId = $medicament['laboratory_id'] ?? null;
-            if (! $brandId && ! empty($medicament['recommended_brand'])) {
-                $rec = $medicament['recommended_brand'];
-                $matchedBrand = $brandsByName->first(fn ($b) => stripos($b->name, $rec) !== false);
-                if ($matchedBrand) {
-                    $brandId = $matchedBrand->id;
-                    $laboratoryId = $matchedBrand->laboratory_id;
-                }
-            } elseif ($brandId && ! $laboratoryId) {
-                $brand = $brandsById->get($brandId);
-                if ($brand) {
-                    $laboratoryId = $brand->laboratory_id;
-                }
-            }
 
-            $this->merge([
-                'medicaments.'.$id.'.dosage' => $medicament['dosage'] ?? null,
-                'medicaments.'.$id.'.frequency' => $medicament['frequency'] ?? null,
-                'medicaments.'.$id.'.duration' => $medicament['duration'] ?? null,
-                'medicaments.'.$id.'.medicament_quantity' => $medicament['medicament_quantity'] ?? null,
-                'medicaments.'.$id.'.medicament_quantity_letters' => $formatter->format($medicament['medicament_quantity'] ?? ''),
-                'medicaments.'.$id.'.recommended_brand' => $medicament['recommended_brand'] ?? null,
-                'medicaments.'.$id.'.brand_id' => $brandId,
-                'medicaments.'.$id.'.laboratory_id' => $laboratoryId,
-            ]);
+            $key = ! empty($medicament['id']) ? $medicament['id'] : $index;
+            $normalized[$key] = [
+                'id' => $medicament['id'] ?? null,
+                'dosage' => $medicament['dosage'] ?? null,
+                'frequency' => $medicament['frequency'] ?? null,
+                'duration' => $medicament['duration'] ?? null,
+                'medicament_quantity' => $medicament['medicament_quantity'] ?? null,
+                'medicament_quantity_letters' => $medicament['medicament_quantity_letters'] ?? null,
+                'recommended_brand' => $medicament['recommended_brand'] ?? null,
+                'brand_id' => $medicament['brand_id'] ?? null,
+                'laboratory_id' => $medicament['laboratory_id'] ?? null,
+            ];
         }
+
+        $this->merge(['medicaments' => $normalized]);
     }
 
     /**
      * Get the validation rules that apply to the request.
      *
-     * @return array<string, ValidationRule', 'array<mixed>', 'string>
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
@@ -110,18 +92,18 @@ class PrescriptionRequest extends FormRequest
             'diet' => ['nullable', 'string'],
             'comments' => ['nullable', 'string'],
             'medicaments' => ['nullable', 'array'],
+            'medicaments.*.id' => ['required_with:medicaments', 'integer', 'exists:medicaments,id'],
             'medicaments.*.dosage' => ['required_with:medicaments', 'string'],
             'medicaments.*.frequency' => ['required_with:medicaments', 'string'],
             'medicaments.*.duration' => ['required_with:medicaments', 'string'],
             'medicaments.*.medicament_quantity' => ['required_with:medicaments', 'numeric', 'min:0'],
-            'medicaments.*.medicament_quantity_letters' => ['required_with:medicaments', 'string'],
+            'medicaments.*.medicament_quantity_letters' => ['nullable', 'string'],
             'medicaments.*.recommended_brand' => ['nullable', 'string'],
             'medicaments.*.brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'medicaments.*.laboratory_id' => ['nullable', 'integer', 'exists:laboratories,id'],
             'room_id' => ['required', 'integer', Rule::exists('rooms', 'id')->where('user_id', auth()->id())],
             'specialty_id' => ['required', 'integer', Rule::exists('specialties', 'id')->where('user_id', auth()->id())],
             'patient_id' => ['required', 'integer', Rule::exists('patients', 'id')->where('user_id', auth()->id())],
-            'status' => ['nullable', 'integer'],
         ];
     }
 
@@ -155,7 +137,6 @@ class PrescriptionRequest extends FormRequest
             'room_id' => __('validation.attributes.room_id'),
             'specialty_id' => __('validation.attributes.specialty_id'),
             'patient_id' => __('validation.attributes.patient_id'),
-            'status' => __('validation.attributes.status'),
         ];
     }
 }

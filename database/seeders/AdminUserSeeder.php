@@ -11,7 +11,7 @@ class AdminUserSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = User::create([
+        $admin = User::forceCreate([
             'first_name' => 'Admin',
             'last_name' => 'User',
             'identification' => 'admin',

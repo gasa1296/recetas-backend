@@ -5,14 +5,17 @@ namespace App\Services\Signature;
 use App\Contracts\CertificateManagerInterface;
 use App\Contracts\DigitalSignerInterface;
 use App\Models\User;
+use App\Services\Audit\AuditLoggerService;
 use setasign\Fpdi\Tcpdf\Fpdi;
 
 class PdfDigitalSignatureService implements DigitalSignerInterface
 {
     public function __construct(
         protected ?CertificateManagerInterface $certificateManager = null,
+        protected ?AuditLoggerService $auditLogger = null,
     ) {
         $this->certificateManager ??= app(CertificateManagerInterface::class);
+        $this->auditLogger ??= app(AuditLoggerService::class);
     }
 
     /**
@@ -33,6 +36,20 @@ class PdfDigitalSignatureService implements DigitalSignerInterface
             $privateKey = 'file://'.$signer->getCertificateKeyPath();
             $passphrase = $this->certificateManager->getPrivateKeyPassphrase($signer);
         } else {
+            if (! config('custom.prescription.signature.allow_fallback_certificate', false)) {
+                throw new \RuntimeException('El médico prescriptor no dispone de un certificado X.509 válido para firmar la receta.');
+            }
+
+            $this->auditLogger->log(
+                'prescription.fallback_signature_used',
+                $signer,
+                [
+                    'signer_id' => $signer->id,
+                    'reason' => 'missing_or_expired_doctor_certificate',
+                ],
+                $signer
+            );
+
             $fallback = $this->certificateManager->ensureFallbackCertificate();
             $certificate = 'file://'.$fallback['certificate_path'];
             $privateKey = 'file://'.$fallback['key_path'];

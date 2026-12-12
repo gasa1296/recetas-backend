@@ -3,6 +3,8 @@
 namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\JsonValidationResponse;
+use App\Models\Prescription;
+use App\Rules\ValidBase64Image;
 use Illuminate\Foundation\Http\FormRequest;
 
 class FinishPrescriptionRequest extends FormRequest
@@ -14,17 +16,33 @@ class FinishPrescriptionRequest extends FormRequest
         return auth()->check();
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function rules(): array
     {
-        $hasSavedSignature = ! empty(auth()->user()?->saved_signature);
+        $prescriptionParam = $this->route('prescription');
+        $prescriptionDoctorSignature = null;
+
+        if ($prescriptionParam instanceof Prescription) {
+            $prescriptionDoctorSignature = $prescriptionParam->user?->saved_signature;
+        } elseif (is_numeric($prescriptionParam)) {
+            $prescriptionDoctorSignature = Prescription::query()
+                ->with('user')
+                ->find((int) $prescriptionParam)?->user?->saved_signature;
+        }
+
+        $hasSavedSignature = ! empty($prescriptionDoctorSignature) || ! empty(auth()->user()?->saved_signature);
 
         return [
             'signature' => [
                 $hasSavedSignature ? 'nullable' : 'required',
                 'string',
-                'regex:/^[A-Za-z0-9+\/\n\r]*={0,2}$/',
+                new ValidBase64Image,
             ],
             'save_signature' => ['nullable', 'boolean'],
+            'async' => ['nullable', 'boolean'],
+            'override_reason' => ['nullable', 'string', 'max:1000'],
         ];
     }
 
@@ -38,6 +56,7 @@ class FinishPrescriptionRequest extends FormRequest
         return [
             'signature' => __('validation.attributes.signature'),
             'save_signature' => __('validation.attributes.save_signature'),
+            'override_reason' => 'justificación clínica',
         ];
     }
 }

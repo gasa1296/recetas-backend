@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Services\Media\FileStorageService;
 use Database\Factories\PrescriptionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -15,7 +14,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Http\UploadedFile;
 
 #[Fillable([
     'temp',
@@ -28,15 +26,9 @@ use Illuminate\Http\UploadedFile;
     'diagnostic',
     'diet',
     'comments',
-    'user_id',
     'room_id',
     'patient_id',
     'specialty_id',
-    'status',
-    'prescription_hash',
-    'expires_at',
-    'dispensed_by_id',
-    'dispensed_at',
 ])]
 #[Hidden(['prescription_hash'])]
 class Prescription extends Model
@@ -58,6 +50,7 @@ class Prescription extends Model
         return [
             'dispensed_at' => 'datetime',
             'expires_at' => 'date',
+            'issued_at' => 'datetime',
         ];
     }
 
@@ -123,11 +116,6 @@ class Prescription extends Model
     public function unsigned_file(): MorphOne
     {
         return $this->unsignedFile();
-    }
-
-    public function handleUploadFile(string|UploadedFile $file, string $type = 'unsigned'): bool
-    {
-        return (bool) app(FileStorageService::class)->storePrescriptionPdf($this, $file, $type);
     }
 
     protected function prettyStatus(): Attribute

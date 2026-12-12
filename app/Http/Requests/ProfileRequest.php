@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Http\Requests\Concerns\JsonValidationResponse;
+use App\Rules\ValidBase64Image;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Hash;
@@ -62,7 +63,7 @@ class ProfileRequest extends FormRequest
                 'digits:7',
                 Rule::unique('specialties', 'identification->medic_registration')->ignore($specialtyId),
             ],
-            'saved_signature' => ['nullable', 'string', 'max:65535', 'regex:/^[A-Za-z0-9+\/\n\r]*={0,2}$/'],
+            'saved_signature' => ['nullable', 'string', 'max:65535', new ValidBase64Image],
         ];
     }
 

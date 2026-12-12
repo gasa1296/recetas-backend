@@ -11,6 +11,8 @@ use App\Models\Patient;
 
 class PatientClinicalRecordService
 {
+    private const RECENT_LIMIT = 20;
+
     /**
      * Build a 360-degree longitudinal clinical summary for a patient.
      *
@@ -18,18 +20,26 @@ class PatientClinicalRecordService
      */
     public function build(Patient $patient): array
     {
+        $patient->loadCount(['prescriptions', 'examinations', 'appointments', 'media']);
+
         $patient->load([
             'prescriptions' => fn ($q) => $q->with(['medicaments', 'room', 'specialty', 'dispensations.items'])
-                ->orderByDesc('created_at'),
-            'examinations' => fn ($q) => $q->withCount('files')->with('files')->orderByDesc('examined_at'),
-            'appointments' => fn ($q) => $q->with(['room', 'specialty'])->orderByDesc('starts_at'),
-            'media' => fn ($q) => $q->orderByDesc('created_at'),
+                ->orderByDesc('created_at')
+                ->limit(self::RECENT_LIMIT),
+            'examinations' => fn ($q) => $q->withCount('files')->with('files')
+                ->orderByDesc('examined_at')
+                ->limit(self::RECENT_LIMIT),
+            'appointments' => fn ($q) => $q->with(['room', 'specialty'])
+                ->orderByDesc('starts_at')
+                ->limit(self::RECENT_LIMIT),
+            'media' => fn ($q) => $q->orderByDesc('created_at')
+                ->limit(self::RECENT_LIMIT),
         ]);
 
         $vitalsTimeline = $patient->prescriptions
             ->reverse()
             ->values()
-            ->map(function ($prescription) {
+            ->map(function ($prescription): array {
                 $weight = $prescription->weight !== null ? (float) $prescription->weight : null;
                 $height = $prescription->height !== null ? (float) $prescription->height : null;
                 $bmi = null;
@@ -57,7 +67,7 @@ class PatientClinicalRecordService
                     'ppm' => $prescription->ppm !== null ? (float) $prescription->ppm : null,
                 ];
             })
-            ->filter(fn (array $point) => $point['temp'] !== null
+            ->filter(fn (array $point): bool => $point['temp'] !== null
                 || $point['weight'] !== null
                 || $point['height'] !== null
                 || $point['pressure'] !== null
@@ -65,34 +75,38 @@ class PatientClinicalRecordService
                 || $point['ppm'] !== null)
             ->values();
 
-        $latestWithBmi = $vitalsTimeline->reverse()->first(fn (array $v) => $v['bmi'] !== null);
+        $latestWithBmi = $vitalsTimeline->reverse()->first(fn (array $v): bool => $v['bmi'] !== null);
         $latestBmi = $latestWithBmi['bmi'] ?? null;
 
-        $knownAllergies = $patient->prescriptions
+        $knownAllergies = $patient->prescriptions()
+            ->whereNotNull('allergy')
+            ->where('allergy', '!=', '')
+            ->orderByDesc('created_at')
+            ->limit(50)
             ->pluck('allergy')
-            ->filter(fn ($a) => is_string($a) && trim($a) !== '')
-            ->flatMap(fn ($a) => array_map('trim', preg_split('/[,;]+/', $a) ?: []))
+            ->filter(fn ($a): bool => is_string($a) && trim($a) !== '')
+            ->flatMap(fn ($a): array => array_map('trim', preg_split('/[,;]+/', $a) ?: []))
             ->filter()
-            ->unique(fn ($a) => mb_strtolower($a))
+            ->unique(fn ($a): string => mb_strtolower($a))
             ->values()
             ->all();
 
         return [
             'patient' => new PatientResource($patient),
             'summary' => [
-                'prescriptions_count' => $patient->prescriptions->count(),
-                'examinations_count' => $patient->examinations->count(),
-                'appointments_count' => $patient->appointments->count(),
-                'media_count' => $patient->media->count(),
+                'prescriptions_count' => (int) ($patient->prescriptions_count ?? $patient->prescriptions->count()),
+                'examinations_count' => (int) ($patient->examinations_count ?? $patient->examinations->count()),
+                'appointments_count' => (int) ($patient->appointments_count ?? $patient->appointments->count()),
+                'media_count' => (int) ($patient->media_count ?? $patient->media->count()),
                 'latest_bmi' => $latestBmi,
                 'bmi_category' => $this->classifyBmi($latestBmi),
                 'known_allergies' => $knownAllergies,
             ],
             'vitals_timeline' => $vitalsTimeline->all(),
-            'recent_prescriptions' => PrescriptionResource::collection($patient->prescriptions->take(20))->resolve(),
-            'examinations' => ExaminationResource::collection($patient->examinations->take(20))->resolve(),
-            'appointments' => AppointmentResource::collection($patient->appointments->take(20))->resolve(),
-            'media' => PatientMediaResource::collection($patient->media->take(20))->resolve(),
+            'recent_prescriptions' => PrescriptionResource::collection($patient->prescriptions)->resolve(),
+            'examinations' => ExaminationResource::collection($patient->examinations)->resolve(),
+            'appointments' => AppointmentResource::collection($patient->appointments)->resolve(),
+            'media' => PatientMediaResource::collection($patient->media)->resolve(),
         ];
     }
 

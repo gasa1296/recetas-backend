@@ -74,7 +74,7 @@ test('doctor can download prescription pdf after partial or full dispense', func
                 'expires_at' => now()->addDays(10),
             ]);
 
-        $prescription->handleUploadFile('%PDF-1.7 signed-'.$statusKey, 'signed');
+        app(FileStorageService::class)->storePrescriptionPdf($prescription, '%PDF-1.7 signed-'.$statusKey, 'signed');
 
         $response = $this->actingAs($medic, 'sanctum')
             ->get("/api/prescriptions/{$prescription->id}/file");
@@ -125,7 +125,7 @@ test('profile destroy revokes all tokens and deletes certificate files', functio
     $token = $user->createToken('device');
 
     $this->withHeader('Authorization', 'Bearer '.$token->plainTextToken)
-        ->deleteJson('/api/profile')
+        ->deleteJson('/api/profile', ['current_password' => 'password'])
         ->assertSuccessful();
 
     expect($user->tokens()->count())->toBe(0);
@@ -166,9 +166,21 @@ test('public verification masks pii until unlocked and detects real pdf integrit
         ->assertJsonPath('data.pdf_url', null);
 
     // Signed & verified state
-    $prescription->handleUploadFile('%PDF-1.7 original-signed-bytes', 'signed');
+    app(FileStorageService::class)->storePrescriptionPdf($prescription, '%PDF-1.7 original-signed-bytes', 'signed');
 
+    // Query string verification_code must NOT unlock PHI
     $this->getJson('/api/public/prescriptions/hash-integrity-check-001?verification_code=6543')
+        ->assertSuccessful()
+        ->assertJsonPath('data.phi_unlocked', false);
+
+    $unlockResponse = $this->postJson('/api/public/prescriptions/hash-integrity-check-001/unlock', [
+        'verification_code' => '6543',
+    ])->assertSuccessful();
+
+    $unlockToken = $unlockResponse->json('data.unlock_token');
+
+    $this->withHeader('X-Phi-Unlock-Token', $unlockToken)
+        ->getJson('/api/public/prescriptions/hash-integrity-check-001')
         ->assertSuccessful()
         ->assertJsonPath('data.phi_unlocked', true)
         ->assertJsonPath('data.patient.name', 'Maria Gomez')
@@ -219,9 +231,11 @@ test('self registered medic is unverified and blocked from signing when medic ap
         ->for($user->specialty, 'specialty')
         ->create(['status' => config('custom.prescription.status_keys.draft')]);
 
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
     $this->actingAs($user, 'sanctum')
         ->postJson("/api/prescriptions/{$prescription->id}/finish", [
-            'signature' => base64_encode('sig'),
+            'signature' => $validPngBase64,
         ])
         ->assertForbidden();
 });

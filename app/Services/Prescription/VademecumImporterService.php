@@ -18,6 +18,14 @@ class VademecumImporterService
 {
     private const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
+    private const MAX_UNCOMPRESSED_XML_BYTES = 104857600; // 100 MB anti Zip-Bomb limit
+
+    public function __construct(
+        protected ?PharmacologyCatalog $catalog = null,
+    ) {
+        $this->catalog ??= new PharmacologyCatalog;
+    }
+
     /**
      * Pharmaceutical form keywords normalized cleanly into repository `type` strings.
      *
@@ -82,7 +90,28 @@ class VademecumImporterService
             throw new RuntimeException('No se pudo escribir archivo temporal del Vademécum.');
         }
 
-        stream_copy_to_stream($stream, $out);
+        $bytesCopied = 0;
+        while (! feof($stream)) {
+            $chunk = fread($stream, 65536);
+            if ($chunk === false) {
+                fclose($out);
+                fclose($stream);
+                $zip->close();
+                @unlink($tempXml);
+                throw new RuntimeException('Error leyendo el flujo XML del Vademécum.');
+            }
+            $bytesCopied += strlen($chunk);
+            if ($bytesCopied > self::MAX_UNCOMPRESSED_XML_BYTES) {
+                fclose($out);
+                fclose($stream);
+                $zip->close();
+                @unlink($tempXml);
+                throw new RuntimeException('El archivo word/document.xml excede el límite seguro descomprimido (100 MB).');
+            }
+            if ($chunk !== '') {
+                fwrite($out, $chunk);
+            }
+        }
         fclose($out);
         fclose($stream);
         $zip->close();
@@ -118,7 +147,7 @@ class VademecumImporterService
 
                     $dom = new DOMDocument;
                     libxml_use_internal_errors(true);
-                    $dom->loadXML($rowXml);
+                    $dom->loadXML($rowXml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
                     libxml_clear_errors();
 
                     $xpath = new DOMXPath($dom);
@@ -231,77 +260,7 @@ class VademecumImporterService
      */
     public function inferClinicalProfile(string $activeIngredient): array
     {
-        $norm = mb_strtolower(Str::ascii($activeIngredient));
-
-        if (preg_match('/(alprazolam|clonazepam|diazepam|lorazepam|bromazepam|midazolam|zolpidem)/', $norm)) {
-            return [
-                'group' => 'Ansiolitico',
-                'is_controlled_substance' => true,
-                'allergy_keywords' => ['benzodiacepina', 'ansiolitico'],
-                'interactions' => ['tramadol', 'morfina', 'codeina', 'alcohol'],
-            ];
-        }
-
-        if (preg_match('/(tramadol|morfina|codeina|oxicodona|fentanilo)/', $norm)) {
-            return [
-                'group' => 'Analgesico Opioide',
-                'is_controlled_substance' => true,
-                'allergy_keywords' => ['opioide', 'morfina'],
-                'interactions' => ['alprazolam', 'clonazepam', 'diazepam', 'sertralina', 'fluoxetina'],
-            ];
-        }
-
-        if (preg_match('/(amoxicilina|ampicilina|penicilina|sultamicilina|piperacilina|oxacilina)/', $norm)) {
-            return [
-                'group' => 'Antibiotico Betalactamico',
-                'is_controlled_substance' => false,
-                'allergy_keywords' => ['penicilina', 'betalactamico', 'amoxicilina'],
-                'interactions' => ['metotrexato', 'warfarina'],
-            ];
-        }
-
-        if (preg_match('/(ibuprofeno|diclofenac|ketoprofeno|ketorolac|naproxeno|meloxicam|celecoxib|aspirina|acetilsalicilico)/', $norm)) {
-            return [
-                'group' => 'AINE',
-                'is_controlled_substance' => false,
-                'allergy_keywords' => ['aine', 'aspirina', 'ibuprofeno', 'salicilato'],
-                'interactions' => ['warfarina', 'rivaroxaban', 'clopidogrel', 'enalapril', 'losartan'],
-            ];
-        }
-
-        if (preg_match('/(warfarina|rivaroxaban|apixaban|dabigatran|clopidogrel|enoxaparina)/', $norm)) {
-            return [
-                'group' => 'Anticoagulante / Antiagregante',
-                'is_controlled_substance' => false,
-                'allergy_keywords' => ['anticoagulante'],
-                'interactions' => ['ibuprofeno', 'diclofenac', 'naproxeno', 'aspirina', 'ketoprofeno'],
-            ];
-        }
-
-        if (preg_match('/(enalapril|captopril|lisinopril|ramipril|losartan|valsartan|candesartan|telmisartan)/', $norm)) {
-            return [
-                'group' => 'Antihipertensivo',
-                'is_controlled_substance' => false,
-                'allergy_keywords' => [],
-                'interactions' => ['espironolactona', 'ibuprofeno', 'diclofenac'],
-            ];
-        }
-
-        if (preg_match('/(azitromicina|claritromicina|eritromicina)/', $norm)) {
-            return [
-                'group' => 'Macrolido',
-                'is_controlled_substance' => false,
-                'allergy_keywords' => ['macrolido'],
-                'interactions' => ['atorvastatina', 'simvastatina', 'warfarina'],
-            ];
-        }
-
-        return [
-            'group' => 'Especialidad Farmacéutica',
-            'is_controlled_substance' => false,
-            'allergy_keywords' => [],
-            'interactions' => [],
-        ];
+        return $this->catalog->inferClinicalProfile($activeIngredient);
     }
 
     protected function extractCellText(DOMXPath $xpath, \DOMNode $cellNode): string

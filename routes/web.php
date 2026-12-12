@@ -9,6 +9,10 @@ Route::get('/public/prescriptions/{prescription}', [PublicPrescriptionController
     ->name('public.prescription.show')
     ->middleware('throttle:60,1');
 
+Route::post('/public/prescriptions/{prescription}/unlock', [PublicPrescriptionController::class, 'unlock'])
+    ->name('public.prescription.unlock')
+    ->middleware('throttle:5,15');
+
 Route::post('/public/prescriptions/{prescription}/dispense', [PublicPrescriptionController::class, 'dispense'])
     ->name('public.prescription.dispense')
     ->middleware(['auth:web,sanctum', 'throttle:30,1']);

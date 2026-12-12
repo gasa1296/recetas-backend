@@ -20,6 +20,10 @@ class PatientController extends Controller
     {
         $this->authorize('viewAny', Patient::class);
 
+        $validated = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $user = $request->user();
         $patients = ($user->hasRole('admin')
             ? Patient::query()->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
@@ -35,7 +39,7 @@ class PatientController extends Controller
             });
         }
 
-        $perPage = $request->integer('per_page', 10);
+        $perPage = (int) ($validated['per_page'] ?? 10);
 
         return (new PatientCollection($patients->paginate($perPage)))->response();
     }

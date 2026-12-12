@@ -7,6 +7,7 @@ use App\Models\Prescription;
 use App\Models\Room;
 use App\Models\Specialty;
 use App\Models\User;
+use App\Services\CertificateService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -21,6 +22,13 @@ beforeEach(function () {
     $this->doctor = User::factory()->create();
     $this->doctor->assignRole('medic');
 
+    $cert = app(CertificateService::class)->generateForUser($this->doctor);
+    $this->doctor->forceFill([
+        'certificate_path' => $cert['certificate_path'],
+        'certificate_key_path' => $cert['key_path'],
+        'certificate_expires_at' => $cert['expires_at'],
+    ])->save();
+
     $this->specialty = Specialty::factory()->create(['user_id' => $this->doctor->id]);
     $this->room = Room::factory()->create(['user_id' => $this->doctor->id]);
     $this->patient = Patient::factory()->create(['user_id' => $this->doctor->id]);
@@ -33,7 +41,7 @@ beforeEach(function () {
         'status' => config('custom.prescription.status_keys.draft'),
     ]);
 
-    $this->medicament = Medicament::factory()->create(['type' => 'general']);
+    $this->medicament = Medicament::factory()->create(['type' => 'Tabletas', 'group' => 'General']);
     $this->prescription->medicaments()->attach($this->medicament->id, [
         'dosage' => '1 cada 8 horas',
         'frequency' => '8h',
@@ -43,13 +51,15 @@ beforeEach(function () {
     ]);
 });
 
-it('dispatches IssuePrescriptionJob when async is requested', function () {
+it('dispatches IssuePrescriptionJob when async is requested without raw signature in payload', function () {
     Queue::fake();
+
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
     $response = $this->actingAs($this->doctor, 'sanctum')
         ->postJson("/api/prescriptions/{$this->prescription->id}/finish", [
             'async' => true,
-            'signature' => base64_encode('test-signature'),
+            'signature' => $validPngBase64,
         ]);
 
     $response->assertStatus(202)
@@ -57,14 +67,17 @@ it('dispatches IssuePrescriptionJob when async is requested', function () {
             'success' => true,
         ]);
 
-    Queue::assertPushed(IssuePrescriptionJob::class, function ($job) {
-        return $job->prescription->id === $this->prescription->id &&
-            $job->doctor->id === $this->doctor->id;
+    Queue::assertPushed(IssuePrescriptionJob::class, function ($job) use ($validPngBase64) {
+        return $job->prescription->id === $this->prescription->id
+            && $job->doctor->id === $this->doctor->id
+            && $job->signatureCacheKey !== $validPngBase64
+            && str_starts_with((string) $job->signatureCacheKey, 'prescription_sig:');
     });
 });
 
 it('processes IssuePrescriptionJob and transitions prescription to active', function () {
-    $this->doctor->update(['saved_signature' => base64_encode('test-signature')]);
+    $validPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    $this->doctor->update(['saved_signature' => $validPngBase64]);
 
     IssuePrescriptionJob::dispatchSync(
         $this->prescription,
@@ -76,4 +89,5 @@ it('processes IssuePrescriptionJob and transitions prescription to active', func
     $fresh = $this->prescription->fresh();
     expect((int) $fresh->status)->toBe((int) config('custom.prescription.status_keys.active'));
     expect($fresh->expires_at)->not()->toBeNull();
+    expect($fresh->issued_at)->not()->toBeNull();
 });

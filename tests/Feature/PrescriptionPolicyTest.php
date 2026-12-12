@@ -49,10 +49,11 @@ beforeEach(function () {
         ]);
 });
 
-it('allows owning doctor, admin, and pharmacy to view prescription', function () {
+it('allows owning doctor and admin to view draft, and pharmacy only non-draft prescriptions', function () {
     expect($this->doctorA->can('view', $this->draftPrescription))->toBeTrue();
     expect($this->admin->can('view', $this->draftPrescription))->toBeTrue();
-    expect($this->pharmacy->can('view', $this->draftPrescription))->toBeTrue();
+    expect($this->pharmacy->can('view', $this->draftPrescription))->toBeFalse();
+    expect($this->pharmacy->can('view', $this->activePrescription))->toBeTrue();
     expect($this->doctorB->can('view', $this->draftPrescription))->toBeFalse();
 });
 

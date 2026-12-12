@@ -91,14 +91,18 @@ class DispensationService
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    public function dispense(string|Prescription $prescriptionOrHash, User $actor, array $payload = []): array
+    public function dispense(int|string|Prescription $prescriptionOrHash, User $actor, array $payload = []): array
     {
         return DB::transaction(function () use ($prescriptionOrHash, $actor, $payload): array {
             $query = Prescription::query()->lockForUpdate();
 
-            $prescriptionModel = $prescriptionOrHash instanceof Prescription
-                ? $query->findOrFail($prescriptionOrHash->id)
-                : $query->where('prescription_hash', $prescriptionOrHash)->firstOrFail();
+            if ($prescriptionOrHash instanceof Prescription) {
+                $prescriptionModel = $query->findOrFail($prescriptionOrHash->id);
+            } elseif (is_int($prescriptionOrHash) || ctype_digit((string) $prescriptionOrHash)) {
+                $prescriptionModel = $query->findOrFail((int) $prescriptionOrHash);
+            } else {
+                $prescriptionModel = $query->where('prescription_hash', $prescriptionOrHash)->firstOrFail();
+            }
 
             $prescriptionModel->loadMissing(['medicaments', 'dispensations.items']);
 
@@ -112,7 +116,7 @@ class DispensationService
                 ]);
             }
 
-            if ($prescriptionModel->expires_at && now()->greaterThan($prescriptionModel->expires_at)) {
+            if ($prescriptionModel->expires_at && now()->greaterThan($prescriptionModel->expires_at->copy()->endOfDay())) {
                 throw ValidationException::withMessages([
                     'expires_at' => [__('messages.prescription_expired')],
                 ]);
@@ -124,12 +128,20 @@ class DispensationService
             $dispensedAt = now();
             $pharmacyName = isset($payload['pharmacy_name']) ? trim((string) $payload['pharmacy_name']) : null;
             $notes = isset($payload['notes']) ? trim((string) $payload['notes']) : null;
+            $hasExplicitItems = array_key_exists('items', $payload) && $payload['items'] !== null;
             $rawItems = $payload['items'] ?? null;
 
             $dispensationItemsToCreate = [];
 
-            if (is_array($rawItems) && ! empty($rawItems)) {
+            if ($hasExplicitItems) {
+                if (! is_array($rawItems) || empty($rawItems)) {
+                    throw ValidationException::withMessages([
+                        'items' => ['Debe indicar al menos una cantidad mayor a cero para registrar la dispensación.'],
+                    ]);
+                }
+
                 $totalRequested = 0;
+                $requestedByMed = [];
 
                 foreach ($rawItems as $index => $entry) {
                     $medId = (int) ($entry['medicament_id'] ?? 0);
@@ -147,15 +159,17 @@ class DispensationService
 
                     $ledgerEntry = $ledgerByMedId->get($medId);
                     $remaining = (int) $ledgerEntry['quantity_remaining'];
+                    $accumulated = ($requestedByMed[$medId] ?? 0) + $qty;
 
-                    if ($qty > $remaining) {
+                    if ($accumulated > $remaining) {
                         throw ValidationException::withMessages([
                             "items.{$index}.quantity_dispensed" => [
-                                "La cantidad a dispensar ({$qty}) supera el saldo pendiente ({$remaining}) para {$ledgerEntry['active_ingredient']}.",
+                                "La cantidad acumulada a dispensar ({$accumulated}) supera el saldo pendiente ({$remaining}) para {$ledgerEntry['active_ingredient']}.",
                             ],
                         ]);
                     }
 
+                    $requestedByMed[$medId] = $accumulated;
                     $totalRequested += $qty;
                     $dispensationItemsToCreate[] = [
                         'medicament_id' => $medId,
@@ -207,11 +221,11 @@ class DispensationService
                 $dispensation->items()->createMany($dispensationItemsToCreate);
             }
 
-            $prescriptionModel->update([
+            $prescriptionModel->forceFill([
                 'status' => $newStatus,
                 'dispensed_by_id' => $actor->id,
                 'dispensed_at' => $dispensedAt,
-            ]);
+            ])->save();
 
             $prescriptionModel->unsetRelation('dispensations');
             $ledgerAfter = $this->getLedgerSummary($prescriptionModel->fresh(['medicaments', 'dispensations.items', 'dispensations.dispensedBy']));

@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\ExpirePrescriptionsJob;
 use App\Jobs\RefreshExpiringCertificatesJob;
 use App\Jobs\SendAppointmentRemindersJob;
 use Illuminate\Foundation\Inspiring;
@@ -15,6 +16,12 @@ Schedule::job(new RefreshExpiringCertificatesJob)
     ->withoutOverlapping()
     ->onOneServer()
     ->name('refresh-expiring-certificates');
+
+Schedule::job(new ExpirePrescriptionsJob)
+    ->daily()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->name('expire-prescriptions');
 
 Schedule::job(new SendAppointmentRemindersJob)
     ->everyThirtyMinutes()

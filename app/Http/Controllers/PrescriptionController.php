@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Prescription\ClonePrescriptionAction;
 use App\Actions\Prescription\IssuePrescriptionAction;
+use App\Actions\Prescription\ResolvePrescriptionMedicamentsAction;
 use App\Http\Requests\FinishPrescriptionRequest;
 use App\Http\Requests\PrescriptionRequest;
 use App\Http\Requests\SearchRequest;
@@ -30,6 +32,10 @@ class PrescriptionController extends Controller
     {
         $this->authorize('viewAny', Prescription::class);
 
+        $validated = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $user = auth()->user();
         $prescriptions = ($user->hasRole('admin')
             ? Prescription::query()->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
@@ -53,25 +59,36 @@ class PrescriptionController extends Controller
             });
         }
 
-        return (new PrescriptionCollection($prescriptions->paginate(10)))->response();
+        $perPage = (int) ($validated['per_page'] ?? 10);
+
+        return (new PrescriptionCollection($prescriptions->paginate($perPage)))->response();
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(PrescriptionRequest $request): JsonResponse
-    {
+    public function store(
+        PrescriptionRequest $request,
+        ResolvePrescriptionMedicamentsAction $resolveMedicaments,
+    ): JsonResponse {
         $this->authorize('create', Prescription::class);
 
         $data = $request->validated();
-        $data['prescription_hash'] = hash('sha256', json_encode($data).Str::random(16).microtime(true));
+        $medicaments = $data['medicaments'] ?? [];
+        unset($data['medicaments']);
 
-        $prescription = auth()
-            ->user()
-            ->prescriptions()
-            ->create($data);
-        if (! empty($data['medicaments'])) {
-            $prescription->medicaments()->sync($data['medicaments']);
+        $user = auth()->user();
+        $prescription = new Prescription;
+        $prescription->fill($data);
+        $prescription->forceFill([
+            'user_id' => $user->id,
+            'status' => config('custom.prescription.status_keys.draft'),
+            'prescription_hash' => hash('sha256', json_encode($data).Str::random(16).microtime(true)),
+        ]);
+        $prescription->save();
+
+        if (! empty($medicaments)) {
+            $prescription->medicaments()->sync($resolveMedicaments->execute($medicaments));
         }
 
         return $this->success(
@@ -108,6 +125,7 @@ class PrescriptionController extends Controller
     public function update(
         PrescriptionRequest $request,
         int $prescription,
+        ResolvePrescriptionMedicamentsAction $resolveMedicaments,
     ): JsonResponse {
         $user = auth()->user();
         $prescriptionModel = $user->hasRole('admin')
@@ -117,10 +135,17 @@ class PrescriptionController extends Controller
         $this->authorize('update', $prescriptionModel);
 
         $data = $request->validated();
+        $hasMedicaments = array_key_exists('medicaments', $data);
+        $medicaments = $data['medicaments'] ?? [];
+        unset($data['medicaments']);
+
         $prescriptionModel->update($data);
 
-        if (! empty($data['medicaments'])) {
-            $prescriptionModel->medicaments()->sync($data['medicaments']);
+        if ($hasMedicaments) {
+            $syncPayload = is_array($medicaments) && ! empty($medicaments)
+                ? $resolveMedicaments->execute($medicaments)
+                : [];
+            $prescriptionModel->medicaments()->sync($syncPayload);
         }
 
         return $this->success(
@@ -156,35 +181,72 @@ class PrescriptionController extends Controller
         FinishPrescriptionRequest $request,
         int $prescription,
         IssuePrescriptionAction $issuePrescription,
-        AuditLoggerService $auditLogger
+        ClinicalSafetyService $safetyService,
+        AuditLoggerService $auditLogger,
     ): JsonResponse {
         $user = auth()->user();
 
+        $prescriptionModel = $user->hasRole('admin')
+            ? Prescription::where('status', config('custom.prescription.status_keys.draft'))->with(['user', 'medicaments', 'patient'])->findOrFail($prescription)
+            : $user->prescriptions()->where('status', config('custom.prescription.status_keys.draft'))->with(['user', 'medicaments', 'patient'])->findOrFail($prescription);
+
+        $this->authorize('update', $prescriptionModel);
+
+        $doctor = $prescriptionModel->user;
+
         if (config('custom.prescription.require_medic_approval', false)
-            && ! $user->hasRole('admin')
-            && is_null($user->medic_verified_at)) {
+            && (! $doctor || is_null($doctor->medic_verified_at))) {
             return $this->error(
-                'Su cuenta médica está pendiente de verificación por un administrador antes de emitir recetas firmadas.',
+                'La cuenta médica del prescriptor está pendiente de verificación por un administrador antes de emitir recetas firmadas.',
                 [],
                 403
             );
         }
 
-        $prescriptionModel = $user->hasRole('admin')
-            ? Prescription::where('status', config('custom.prescription.status_keys.draft'))->findOrFail($prescription)
-            : $user->prescriptions()->where('status', config('custom.prescription.status_keys.draft'))->findOrFail($prescription);
+        $safety = $safetyService->evaluate(
+            $prescriptionModel->medicaments,
+            $prescriptionModel->allergy,
+            $prescriptionModel->patient,
+            $prescriptionModel->id,
+            true
+        );
 
-        $this->authorize('update', $prescriptionModel);
+        $overrideReason = trim((string) ($request->validated('override_reason') ?? ''));
+        if ($safety['has_high_risk'] && $overrideReason === '') {
+            return $this->error(
+                'Se detectaron alertas clínicas de alto riesgo. Debe indicar una justificación clínica (override_reason) para emitir la prescripción.',
+                ['override_reason' => ['Debe proporcionar una justificación clínica ante alertas de riesgo alto.']],
+                422
+            );
+        }
+
+        if ($safety['has_high_risk'] && $overrideReason !== '') {
+            $auditLogger->log('prescription.clinical_override_accepted', $prescriptionModel, [
+                'actor_id' => $user->id,
+                'doctor_id' => $doctor->id,
+                'override_reason' => $overrideReason,
+                'alerts' => collect($safety['alerts'])->pluck('code')->all(),
+            ], $user);
+        }
+
+        $signature = $request->input('signature');
+        $saveSignature = $request->boolean('save_signature')
+            && $request->filled('signature')
+            && (int) $user->id === (int) $doctor->id;
 
         if ($request->boolean('async')) {
+            $signatureCacheKey = IssuePrescriptionJob::storeEphemeralSignature($signature);
+
             IssuePrescriptionJob::dispatch(
                 $prescriptionModel,
-                $user,
-                $request->input('signature'),
-                $request->boolean('save_signature') && $request->filled('signature')
+                $doctor,
+                $signatureCacheKey,
+                $saveSignature
             );
 
             $auditLogger->log('prescription.issue_queued', $prescriptionModel, [
+                'actor_id' => $user->id,
+                'doctor_id' => $doctor->id,
                 'patient_id' => $prescriptionModel->patient_id,
             ], $user);
 
@@ -199,12 +261,14 @@ class PrescriptionController extends Controller
 
         $issued = $issuePrescription->execute(
             $prescriptionModel,
-            $user,
-            $request->input('signature'),
-            $request->boolean('save_signature') && $request->filled('signature')
+            $doctor,
+            $signature,
+            $saveSignature
         );
 
         $auditLogger->log('prescription.issued', $issued, [
+            'actor_id' => $user->id,
+            'doctor_id' => $doctor->id,
             'patient_id' => $issued->patient_id,
             'expires_at' => $issued->expires_at?->toDateString(),
             'prescription_hash' => $issued->prescription_hash,
@@ -227,9 +291,9 @@ class PrescriptionController extends Controller
 
         $this->authorize('nullify', $prescriptionModel);
 
-        $prescriptionModel->update([
+        $prescriptionModel->forceFill([
             'status' => config('custom.prescription.status_keys.nulled'),
-        ]);
+        ])->save();
 
         $auditLogger->log('prescription.nulled', $prescriptionModel, [
             'patient_id' => $prescriptionModel->patient_id,
@@ -246,7 +310,7 @@ class PrescriptionController extends Controller
     /**
      * Clone an existing prescription into a new draft for chronic treatment renewal.
      */
-    public function clonePrescription(int $prescription, AuditLoggerService $auditLogger): JsonResponse
+    public function clonePrescription(int $prescription, ClonePrescriptionAction $cloneAction): JsonResponse
     {
         $this->authorize('create', Prescription::class);
 
@@ -259,45 +323,7 @@ class PrescriptionController extends Controller
 
         $this->authorize('view', $source);
 
-        $cloned = DB::transaction(function () use ($source, $user): Prescription {
-            $clone = Prescription::create([
-                'user_id' => $user->id,
-                'patient_id' => $source->patient_id,
-                'room_id' => $source->room_id,
-                'specialty_id' => $source->specialty_id,
-                'allergy' => $source->allergy,
-                'diagnostic' => $source->diagnostic,
-                'diet' => $source->diet,
-                'comments' => $source->comments,
-                'status' => config('custom.prescription.status_keys.draft', 0),
-                'prescription_hash' => hash('sha256', $source->id.Str::random(24).microtime(true)),
-            ]);
-
-            $syncPayload = [];
-            foreach ($source->medicaments as $med) {
-                $syncPayload[$med->id] = [
-                    'dosage' => $med->pivot->dosage,
-                    'frequency' => $med->pivot->frequency,
-                    'duration' => $med->pivot->duration,
-                    'medicament_quantity' => $med->pivot->medicament_quantity,
-                    'medicament_quantity_letters' => $med->pivot->medicament_quantity_letters,
-                    'recommended_brand' => $med->pivot->recommended_brand,
-                    'brand_id' => $med->pivot->brand_id,
-                    'laboratory_id' => $med->pivot->laboratory_id,
-                ];
-            }
-
-            if (! empty($syncPayload)) {
-                $clone->medicaments()->sync($syncPayload);
-            }
-
-            return $clone;
-        });
-
-        $auditLogger->log('prescription.cloned', $cloned, [
-            'source_prescription_id' => $source->id,
-            'patient_id' => $source->patient_id,
-        ], $user);
+        $cloned = $cloneAction->execute($source, $user);
 
         return $this->success(
             __('messages.operation_success'),
@@ -330,8 +356,13 @@ class PrescriptionController extends Controller
             $this->authorize('view', $patient);
         }
 
-        $medicaments = Medicament::whereIn('id', $validated['medicament_ids'])->get();
-        $result = $safetyService->evaluate($medicaments, $validated['allergy'] ?? null, $patient);
+        $byId = Medicament::whereIn('id', $validated['medicament_ids'])->get()->keyBy('id');
+        $medicaments = collect($validated['medicament_ids'])
+            ->map(fn (int|string $id) => $byId->get((int) $id))
+            ->filter()
+            ->values();
+
+        $result = $safetyService->evaluate($medicaments, $validated['allergy'] ?? null, $patient, null, true);
 
         return $this->success(__('messages.operation_success'), $result);
     }

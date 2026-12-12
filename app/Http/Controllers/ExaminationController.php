@@ -28,6 +28,12 @@ class ExaminationController extends Controller
     {
         $this->authorize('viewAny', Examination::class);
 
+        $validated = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $patientModel = $this->findAuthorizedPatient($patient);
 
         $query = $patientModel->examinations()->withCount('files')->with(['files.user', 'user']);
@@ -40,8 +46,8 @@ class ExaminationController extends Controller
             $query->status($request->query('status'));
         }
 
-        if ($request->filled('from') || $request->filled('to')) {
-            $query->dateRange($request->query('from'), $request->query('to'));
+        if (! empty($validated['from']) || ! empty($validated['to'])) {
+            $query->dateRange($validated['from'] ?? null, $validated['to'] ?? null);
         }
 
         if ($request->filled('search')) {
@@ -53,7 +59,7 @@ class ExaminationController extends Controller
             });
         }
 
-        $perPage = $request->integer('per_page', 15);
+        $perPage = (int) ($validated['per_page'] ?? 15);
         $examinations = $query->paginate($perPage);
 
         return ExaminationResource::collection($examinations);

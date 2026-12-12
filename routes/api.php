@@ -56,6 +56,7 @@ use Illuminate\Support\Facades\Route;
         Route::controller(PublicPrescriptionController::class)->name('api.public.prescription.')
             ->group(function () {
                 Route::get('/public/prescriptions/{prescription}', 'show')->name('show')->middleware('throttle:60,1');
+                Route::post('/public/prescriptions/{prescription}/unlock', 'unlock')->name('unlock')->middleware('throttle:5,15');
                 Route::post('/public/prescriptions/{prescription}/dispense', 'dispense')->name('dispense')->middleware(['auth:sanctum', 'throttle:30,1']);
             });
     }
@@ -72,7 +73,7 @@ use Illuminate\Support\Facades\Route;
                 });
         });
 
-        Route::middleware(['auth:sanctum', EnsureMedicAccessMiddleware::class, 'throttle:api'])->name('profile')->group(function () {
+        Route::middleware(['auth:sanctum', EnsureMedicAccessMiddleware::class, 'throttle:api'])->name('profile.')->group(function () {
             Route::controller(GenericController::class)
                 ->name('generic.')
                 ->group(function () {

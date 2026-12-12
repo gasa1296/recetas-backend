@@ -394,7 +394,7 @@
         $expiredKey = (string) config('custom.prescription.status_keys.expired');
         $nulledKey = (string) config('custom.prescription.status_keys.nulled');
 
-        $isExpired = $prescription->expires_at && now()->greaterThan($prescription->expires_at);
+        $isExpired = $prescription->expires_at && now()->greaterThan($prescription->expires_at->copy()->endOfDay());
     @endphp
 
     @if($isExpired)
@@ -490,7 +490,7 @@
             </div>
             <div class="info-group">
                 <div class="info-label">Fecha de Emisión Oficial</div>
-                <div class="info-value">{{ $prescription->updated_at }}</div>
+                <div class="info-value">{{ $prescription->issued_at ?? $prescription->updated_at }}</div>
             </div>
         </div>
 
@@ -583,15 +583,16 @@
                     </div>
                 @endif
             @else
-                <form method="GET" action="{{ url()->current() }}" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+                <form method="POST" action="{{ route('public.prescription.unlock', ['prescription' => $prescription->prescription_hash]) }}" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+                    @csrf
                     <div class="info-label" style="margin-bottom:6px;">Verificar identidad para ver datos clínicos y descargar PDF</div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                        <input type="text" name="verification_code" maxlength="12" placeholder="Últimos 4 dígitos de cédula" required
+                        <input type="text" name="verification_code" maxlength="32" placeholder="Últimos 4 dígitos de cédula" required
                                style="flex:1;min-width:160px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:0.85rem;">
                         <button type="submit" class="btn btn-primary" style="padding:8px 14px;font-size:0.85rem;">Desbloquear</button>
                     </div>
-                    @if(!empty($verificationAttempted))
-                        <p style="font-size:0.8rem;color:var(--danger-text);margin-top:6px;">Código de verificación incorrecto.</p>
+                    @if(session('phi_unlock_error') || !empty($verificationAttempted))
+                        <p style="font-size:0.8rem;color:var(--danger-text);margin-top:6px;">{{ session('phi_unlock_error', 'Código de verificación incorrecto.') }}</p>
                     @endif
                 </form>
             @endif

@@ -40,7 +40,38 @@ class PatientMediaUploadRequest extends FormRequest
                 'string',
                 Rule::in(File::VALID_STAGES),
             ],
-            'meta' => ['nullable', 'array'],
+            'meta' => [
+                'nullable',
+                'array',
+                'max:20',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! is_array($value)) {
+                        return;
+                    }
+
+                    $encoded = json_encode($value);
+                    if ($encoded === false || strlen($encoded) > 8192) {
+                        $fail('Los metadatos exceden el tamaño máximo permitido.');
+
+                        return;
+                    }
+
+                    $maxDepth = static function (array $items, int $depth = 1) use (&$maxDepth): int {
+                        $max = $depth;
+                        foreach ($items as $item) {
+                            if (is_array($item)) {
+                                $max = max($max, $maxDepth($item, $depth + 1));
+                            }
+                        }
+
+                        return $max;
+                    };
+
+                    if ($maxDepth($value) > 3) {
+                        $fail('Los metadatos exceden la profundidad máxima permitida.');
+                    }
+                },
+            ],
         ];
     }
 

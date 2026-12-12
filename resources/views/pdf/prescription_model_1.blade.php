@@ -153,7 +153,7 @@
 
     {{-- Meta --}}
     <div class="meta">
-        <span>Fecha de creación: {{ $prescription->updated_at }}</span>
+        <span>Fecha de emisión: {{ $prescription->issued_at ?? $prescription->updated_at }}</span>
         @if($prescription->expires_at)<span class="danger">Fecha de expiración: {{ $prescription->expires_at }}</span>@endif
     </div>
     @if($prescription->prescription_hash)<div class="hash">Hash SHA-256: {{ $prescription->prescription_hash }}</div>@endif

@@ -9,6 +9,7 @@ use App\Models\Appointment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class AppointmentController extends Controller
@@ -20,19 +21,33 @@ class AppointmentController extends Controller
     {
         $this->authorize('viewAny', Appointment::class);
 
+        $input = $request->all();
+        foreach (['from', 'to'] as $dateField) {
+            if (isset($input[$dateField]) && is_string($input[$dateField])) {
+                $input[$dateField] = preg_replace('/(\d{2}:\d{2}:\d{2})\s(\d{2}:\d{2})$/', '$1+$2', $input[$dateField]);
+            }
+        }
+
+        $validated = Validator::make($input, [
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'patient_id' => ['nullable', 'integer'],
+        ])->validate();
+
         $user = auth()->user();
         $query = ($user->hasRole('admin')
             ? Appointment::query()->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->integer('user_id')))
             : $user->appointments())
             ->with(['patient', 'room', 'specialty']);
 
-        if ($request->filled('from')) {
-            $from = $this->parseDateTimeString($request->input('from'));
+        if (! empty($validated['from'])) {
+            $from = $this->parseDateTimeString($validated['from']);
             $query->where('starts_at', '>=', $from);
         }
 
-        if ($request->filled('to')) {
-            $to = $this->parseDateTimeString($request->input('to'));
+        if (! empty($validated['to'])) {
+            $to = $this->parseDateTimeString($validated['to']);
             $query->where('starts_at', '<=', $to);
         }
 
@@ -40,8 +55,8 @@ class AppointmentController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        if ($request->filled('patient_id')) {
-            $query->where('patient_id', $request->input('patient_id'));
+        if (! empty($validated['patient_id'])) {
+            $query->where('patient_id', (int) $validated['patient_id']);
         }
 
         if ($request->filled('search')) {
@@ -56,7 +71,7 @@ class AppointmentController extends Controller
             });
         }
 
-        $perPage = $request->input('per_page', 15);
+        $perPage = (int) ($validated['per_page'] ?? 15);
         $appointments = $query->orderBy('starts_at', 'asc')->paginate($perPage);
 
         return (new AppointmentCollection($appointments))->response();

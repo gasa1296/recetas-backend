@@ -28,7 +28,13 @@ class PrescriptionResource extends JsonResource
         $clinicalEvaluation = null;
         if ($this->relationLoaded('medicaments')) {
             $patient = $this->relationLoaded('patient') ? $this->patient : null;
-            $clinicalEvaluation = $safetyService->evaluate($this->medicaments, $this->allergy, $patient);
+            $clinicalEvaluation = $safetyService->evaluate(
+                $this->medicaments,
+                $this->allergy,
+                $patient,
+                $this->id,
+                false
+            );
         }
 
         return [
@@ -83,6 +89,7 @@ class PrescriptionResource extends JsonResource
             'prescription_hash' => $this->prescription_hash,
             'dispensed_by_id' => $this->dispensed_by_id,
             'dispensed_at' => $this->dispensed_at?->toIso8601String(),
+            'issued_at' => $this->issued_at?->toIso8601String(),
             'expires_at' => $this->expires_at,
             'created_at' => $this->created_at?->toIso8601String(),
         ];

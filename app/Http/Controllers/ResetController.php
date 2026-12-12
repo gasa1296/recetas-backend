@@ -28,14 +28,7 @@ class ResetController extends Controller
                 urlencode($notifiable->getEmailForPasswordReset());
         });
 
-        $status = Password::sendResetLink($request->only('email'));
-        if ($status !== Password::RESET_LINK_SENT) {
-            return $this->error(
-                __('messages.reset.link_sent_failed'),
-                ['email' => __($status)],
-                400,
-            );
-        }
+        Password::sendResetLink($request->only('email'));
 
         return $this->success(__('messages.operation_success'));
     }

@@ -9,6 +9,7 @@ use App\Http\Resources\LoginResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -49,7 +50,11 @@ class AuthController extends Controller
     public function logout(Request $request): JsonResponse
     {
         $user = auth()->user();
-        $user->currentAccessToken()->delete();
+        $token = $user?->currentAccessToken();
+
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
 
         return $this->success(__('messages.auth.client_logout_success'));
     }

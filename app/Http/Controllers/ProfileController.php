@@ -7,6 +7,7 @@ use App\Http\Requests\ProfileRequest;
 use App\Http\Resources\ProfileResource;
 use App\Services\Audit\AuditLoggerService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class ProfileController extends Controller
 {
@@ -29,6 +30,10 @@ class ProfileController extends Controller
         $specialtyData = $inputs['specialty'] ?? null;
         $passwordChanged = ! empty($inputs['password']);
         unset($inputs['specialty'], $inputs['current_password']);
+
+        if (! $passwordChanged) {
+            unset($inputs['password']);
+        }
 
         $user->update($inputs);
 
@@ -55,19 +60,27 @@ class ProfileController extends Controller
         );
     }
 
-    public function destroy(CertificateManagerInterface $certificateManager, AuditLoggerService $auditLogger): JsonResponse
-    {
+    public function destroy(
+        Request $request,
+        CertificateManagerInterface $certificateManager,
+        AuditLoggerService $auditLogger,
+    ): JsonResponse {
+        $request->validate([
+            'current_password' => ['required', 'string', 'current_password'],
+        ]);
+
         $user = auth()->user();
+        $user->loadMissing(['rooms', 'specialty']);
         $auditLogger->log('profile.deleted', $user, [
             'email' => $user->email,
         ], $user);
         $user->tokens()->delete();
         $certificateManager->deleteForUser($user);
-        $user->update([
+        $user->forceFill([
             'certificate_path' => null,
             'certificate_key_path' => null,
             'certificate_expires_at' => null,
-        ]);
+        ])->save();
         $user->delete();
 
         return $this->success(

@@ -7,12 +7,11 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class LoginResource extends JsonResource
 {
-    protected ?string $token;
-
-    public function __construct($resource, ?string $token = null)
-    {
+    public function __construct(
+        mixed $resource,
+        protected ?string $token = null,
+    ) {
         parent::__construct($resource);
-        $this->token = $token;
     }
 
     /**
@@ -22,10 +21,8 @@ class LoginResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $token = $this->token ?? $this->createToken('login')->plainTextToken;
-
         return [
-            'token' => $token,
+            'token' => $this->token,
             'profile' => new ProfileResource($this->resource),
         ];
     }

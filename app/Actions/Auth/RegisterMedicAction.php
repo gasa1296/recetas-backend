@@ -27,7 +27,8 @@ class RegisterMedicAction
             $roomData = $inputs['room'] ?? null;
             $savedSignature = $inputs['saved_signature'] ?? null;
 
-            $user = User::create([
+            $user = new User;
+            $user->forceFill([
                 'first_name' => $inputs['first_name'],
                 'last_name' => $inputs['last_name'],
                 'identification' => $inputs['identification'],
@@ -38,18 +39,18 @@ class RegisterMedicAction
                 'saved_signature' => $savedSignature,
                 'email_verified_at' => null,
                 'medic_verified_at' => null,
-            ]);
+            ])->save();
 
             $user->assignRole('medic');
 
             if (! config('custom.prescription.require_medic_approval', false)) {
                 $cert = $this->certificateManager->generateForUser($user);
 
-                $user->update([
+                $user->forceFill([
                     'certificate_path' => $cert['certificate_path'],
                     'certificate_key_path' => $cert['key_path'],
                     'certificate_expires_at' => $cert['expires_at'],
-                ]);
+                ])->save();
             }
 
             try {

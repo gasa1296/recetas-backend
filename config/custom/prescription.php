@@ -25,6 +25,8 @@ return [
     ],
     // Configuración de firma digital
     'signature' => [
+        // Permitir certificado institucional de respaldo solo si se habilita explícitamente por entorno
+        'allow_fallback_certificate' => (bool) env('ALLOW_FALLBACK_CERTIFICATE', false),
         // Certificado institucional de respaldo gestionado dinámicamente en storage privado
         'default_certificate' => [
             'path' => 'pki/fallback/certificate.pem',

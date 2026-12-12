@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Contracts\DigitalSignerInterface;
 use App\Contracts\PrescriptionRendererInterface;
 use App\Models\Prescription;
+use App\Services\Media\FileStorageService;
 use Illuminate\Console\Command;
 
 class ResignPrescriptionsCommand extends Command
@@ -28,7 +29,8 @@ class ResignPrescriptionsCommand extends Command
      */
     public function handle(
         PrescriptionRendererInterface $renderer,
-        DigitalSignerInterface $signer
+        DigitalSignerInterface $signer,
+        FileStorageService $fileStorage,
     ): int {
         $id = $this->argument('id');
 
@@ -51,7 +53,7 @@ class ResignPrescriptionsCommand extends Command
 
         $successCount = 0;
 
-        $query->chunkById(50, function ($prescriptions) use ($renderer, $signer, &$successCount) {
+        $query->chunkById(50, function ($prescriptions) use ($renderer, $signer, $fileStorage, &$successCount) {
             foreach ($prescriptions as $prescription) {
                 try {
                     $user = $prescription->user;
@@ -68,7 +70,7 @@ class ResignPrescriptionsCommand extends Command
                     ];
 
                     $signedPdf = $signer->signPdf($pdfContent, $user, $metadata);
-                    $prescription->handleUploadFile($signedPdf, 'signed');
+                    $fileStorage->storePrescriptionPdf($prescription, $signedPdf, 'signed');
 
                     $this->line("  ✓ Prescription #{$prescription->id} re-signed successfully.");
                     $successCount++;

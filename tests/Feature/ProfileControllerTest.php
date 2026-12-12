@@ -146,7 +146,7 @@ test('profile destroy soft deletes the authenticated user', function () {
     $user = User::factory()->create();
 
     $response = $this->actingAs($user, 'sanctum')
-        ->deleteJson('/api/profile');
+        ->deleteJson('/api/profile', ['current_password' => 'password']);
 
     $response->assertSuccessful()
         ->assertJsonStructure([

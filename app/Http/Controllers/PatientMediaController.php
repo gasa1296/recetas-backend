@@ -27,6 +27,10 @@ class PatientMediaController extends Controller
     {
         $this->authorizePatient($patient);
 
+        $validated = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $query = $patient->media()->with('user');
 
         if ($request->filled('category')) {
@@ -46,7 +50,7 @@ class PatientMediaController extends Controller
             });
         }
 
-        $perPage = $request->integer('per_page', 20);
+        $perPage = (int) ($validated['per_page'] ?? 20);
         $media = $query->paginate($perPage);
 
         return PatientMediaResource::collection($media);

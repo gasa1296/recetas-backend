@@ -23,20 +23,20 @@ return new class extends Migration
             });
         }
 
-        Schema::dropIfExists('prescription_dispensation_items');
-
-        Schema::create('prescription_dispensation_items', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('prescription_dispensation_id')
-                ->constrained('prescription_dispensations', 'id', 'dispensation_items_dispensation_id_foreign')
-                ->cascadeOnDelete();
-            $table->foreignId('medicament_id')->constrained('medicaments');
-            $table->unsignedInteger('quantity_prescribed')->default(0);
-            $table->unsignedInteger('quantity_dispensed');
-            $table->string('lot_number')->nullable();
-            $table->string('notes')->nullable();
-            $table->timestamps();
-        });
+        if (! Schema::hasTable('prescription_dispensation_items')) {
+            Schema::create('prescription_dispensation_items', function (Blueprint $table) {
+                $table->id();
+                $table->foreignId('prescription_dispensation_id')
+                    ->constrained('prescription_dispensations', 'id', 'dispensation_items_dispensation_id_foreign')
+                    ->cascadeOnDelete();
+                $table->foreignId('medicament_id')->constrained('medicaments');
+                $table->unsignedInteger('quantity_prescribed')->default(0);
+                $table->unsignedInteger('quantity_dispensed');
+                $table->string('lot_number')->nullable();
+                $table->string('notes')->nullable();
+                $table->timestamps();
+            });
+        }
     }
 
     public function down(): void

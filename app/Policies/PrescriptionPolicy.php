@@ -20,9 +20,15 @@ class PrescriptionPolicy
      */
     public function view(User $user, Prescription $prescription): bool
     {
-        return (int) $user->id === (int) $prescription->user_id
-            || $user->hasRole('admin')
-            || $user->hasRole('farmacia');
+        if ((int) $user->id === (int) $prescription->user_id || $user->hasRole('admin')) {
+            return true;
+        }
+
+        if ($user->hasRole('farmacia')) {
+            return (string) $prescription->status !== (string) config('custom.prescription.status_keys.draft');
+        }
+
+        return false;
     }
 
     /**
